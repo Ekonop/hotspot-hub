@@ -12,7 +12,9 @@ import os
 import sys
 
 os.environ["FLET_APP_ID"] = "hotspot-hub"
-if "FLET_HIDE_WINDOW_ON_START" not in os.environ:
+if "--show" in sys.argv:
+    os.environ["FLET_HIDE_WINDOW_ON_START"] = "false"
+elif "FLET_HIDE_WINDOW_ON_START" not in os.environ:
     os.environ["FLET_HIDE_WINDOW_ON_START"] = "true"
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

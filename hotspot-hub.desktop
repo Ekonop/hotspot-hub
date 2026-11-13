@@ -9,5 +9,5 @@ Terminal=false
 Categories=Network;System;Settings;
 Keywords=wifi;hotspot;ap;sta;tethering;network;warp;share;wireless;internet;
 StartupNotify=false
-StartupWMClass=hotspot-hub
+StartupWMClass=com.appveyor.flet
 X-GNOME-Autostart-enabled=true

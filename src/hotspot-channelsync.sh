@@ -18,7 +18,7 @@ sta_up() { nmcli -t -f NAME,DEVICE connection show --active 2>/dev/null | grep -
 #  - from <ap-subnet> : policy-routes NATed client traffic into the main table
 #  - iif <ap-if>      : covers forwarded frames before any CONNMARK is set
 AP_SUBNET="${AP_SUBNET:-10.42.0.0/24}"
-BYPASS_PREF="${BYPASS_PREF:-50}"
+BYPASS_PREF="${BYPASS_PREF:-30}"
 
 bypass_ok() {
   ip rule show 2>/dev/null | grep -q "^${BYPASS_PREF}:	from ${AP_SUBNET} lookup main" &&
@@ -35,6 +35,20 @@ if command -v ip >/dev/null 2>&1; then
     log "vpn bypass enforced at pref $BYPASS_PREF ($AP_SUBNET + iif $AP_IF -> main)"
   else
     log "WARN: vpn bypass could not be enforced; client traffic may enter a VPN tunnel"
+  fi
+fi
+
+# 0.1 Ensure kernel IPv4 forwarding is active
+if [ "$(cat /proc/sys/net/ipv4/ip_forward 2>/dev/null)" != "1" ]; then
+  echo 1 > /proc/sys/net/ipv4/ip_forward 2>/dev/null || sysctl -w net.ipv4.ip_forward=1 2>/dev/null || true
+  log "enforced net.ipv4.ip_forward=1"
+fi
+
+# 0.2 Check for restrictive drop tables (e.g. rogue 'inet filter' drop table)
+if command -v nft >/dev/null 2>&1; then
+  if nft list table inet filter 2>/dev/null | grep -q "policy drop"; then
+    log "WARN: detected blocking nftables inet filter table; deleting table to restore hotspot & airplay"
+    nft delete table inet filter 2>/dev/null || true
   fi
 fi
 

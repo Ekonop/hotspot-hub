@@ -893,8 +893,30 @@ def sync_restart_service() -> tuple[bool, str]:
 
 
 def fix_routing_service() -> tuple[bool, str]:
-    """Run channel-sync script to enforce VPN bypass routing."""
-    return sync_restart_service()
+    """Run channel-sync and enforce priority 30 VPN bypass routing."""
+    from .diagnostics import repair_hotspot
+    ok, actions = repair_hotspot(fix_routing=True, fix_dns=False, fix_firewall=True, fix_apple=False)
+    return ok, "Routing & VPN bypass restored"
+
+
+def run_diagnostics_service() -> dict[str, Any]:
+    """Run full diagnostic scan across hotspot, routing, DNS, firewall, and bridge layers."""
+    from .diagnostics import diagnose_system
+    return diagnose_system()
+
+
+def run_repair_service() -> tuple[bool, str]:
+    """Execute automated self-healing procedures for hotspot, routing, DNS, and bridge."""
+    from .diagnostics import repair_hotspot
+    ok, actions = repair_hotspot()
+    summary = " | ".join(actions) if actions else "No repair actions needed"
+    return ok, summary
+
+
+def restart_component_service(component: str = "all") -> tuple[bool, str]:
+    """Restart specific or all hotspot subsystem components (hotspot, sync, dns, airplay, all)."""
+    from .diagnostics import restart_component
+    return restart_component(component)
 
 
 def detect_state() -> str:

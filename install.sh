@@ -76,23 +76,65 @@ fi
 
 # Icons installation (scalable SVG + multi-resolution PNGs)
 sudo install -Dm644 "$ROOT/icons/hotspot-hub.svg" /usr/share/icons/hicolor/scalable/apps/hotspot-hub.svg
+sudo install -Dm644 "$ROOT/icons/hotspot-hub.svg" /usr/share/icons/hicolor/scalable/apps/com.appveyor.flet.svg
 sudo install -Dm644 "$ROOT/icons/hotspot-hub.svg" /usr/share/pixmaps/hotspot-hub.svg
+sudo install -Dm644 "$ROOT/icons/hotspot-hub.svg" /usr/share/pixmaps/com.appveyor.flet.svg
 sudo install -Dm644 "$ROOT/icons/hotspot-hub.svg" /usr/share/hotspot-hub/icons/hotspot-hub.svg
 
 for png in "$ROOT"/icons/hicolor/*/apps/hotspot-hub.png; do
   if [ -f "$png" ]; then
     res="$(basename "$(dirname "$(dirname "$png")")")"
     sudo install -Dm644 "$png" "/usr/share/icons/hicolor/$res/apps/hotspot-hub.png"
+    sudo install -Dm644 "$png" "/usr/share/icons/hicolor/$res/apps/com.appveyor.flet.png"
     sudo install -Dm644 "$png" "/usr/share/hotspot-hub/icons/hicolor/$res/apps/hotspot-hub.png"
   fi
 done
 if [ -f "$ROOT/icons/hicolor/256x256/apps/hotspot-hub.png" ]; then
   sudo install -Dm644 "$ROOT/icons/hicolor/256x256/apps/hotspot-hub.png" /usr/share/pixmaps/hotspot-hub.png
+  sudo install -Dm644 "$ROOT/icons/hicolor/256x256/apps/hotspot-hub.png" /usr/share/pixmaps/com.appveyor.flet.png
+  sudo install -Dm644 "$ROOT/icons/hicolor/256x256/apps/hotspot-hub.png" /usr/share/hotspot-hub/icons/hotspot-hub.png
+fi
+
+# Populate user icon themes & Flet client assets
+TARGET_USER="${SUDO_USER:-$USER}"
+TARGET_HOME=$(getent passwd "$TARGET_USER" 2>/dev/null | cut -d: -f6)
+if [ -n "$TARGET_HOME" ] && [ -d "$TARGET_HOME" ]; then
+  for theme_dir in "$TARGET_HOME/.local/share/icons"/*; do
+    if [ -d "$theme_dir" ]; then
+      find "$theme_dir" -type d -name "apps*" 2>/dev/null | while read -r d; do
+        cp -f "$ROOT/icons/hotspot-hub.svg" "$d/hotspot-hub.svg" 2>/dev/null || true
+        cp -f "$ROOT/icons/hotspot-hub.svg" "$d/com.appveyor.flet.svg" 2>/dev/null || true
+        if [ -f "$ROOT/icons/hicolor/256x256/apps/hotspot-hub.png" ]; then
+          cp -f "$ROOT/icons/hicolor/256x256/apps/hotspot-hub.png" "$d/hotspot-hub.png" 2>/dev/null || true
+          cp -f "$ROOT/icons/hicolor/256x256/apps/hotspot-hub.png" "$d/com.appveyor.flet.png" 2>/dev/null || true
+        fi
+      done
+      gtk-update-icon-cache -f -t "$theme_dir" 2>/dev/null || true
+    fi
+  done
+
+  # Sync Flet prebuilt client window icon
+  if [ -d "$TARGET_HOME/.flet/client" ] && [ -f "$ROOT/icons/hicolor/256x256/apps/hotspot-hub.png" ]; then
+    find "$TARGET_HOME/.flet/client" -type f -name "app_icon.png" 2>/dev/null | while read -r f; do
+      cp -f "$ROOT/icons/hicolor/256x256/apps/hotspot-hub.png" "$f" 2>/dev/null || true
+    done
+  fi
+
+  # User-level desktop integration fallback
+  mkdir -p "$TARGET_HOME/.local/share/applications"
+  cp -f "$ROOT/hotspot-hub.desktop" "$TARGET_HOME/.local/share/applications/hotspot-hub.desktop" 2>/dev/null || true
+  cp -f "$ROOT/hotspot-hub-flet.desktop" "$TARGET_HOME/.local/share/applications/hotspot-hub-flet.desktop" 2>/dev/null || true
+  cp -f "$ROOT/com.appveyor.flet.desktop" "$TARGET_HOME/.local/share/applications/com.appveyor.flet.desktop" 2>/dev/null || true
+  if [ -f "$TARGET_HOME/.config/autostart/hotspot-hub.desktop" ]; then
+    cp -f "$ROOT/hotspot-hub.desktop" "$TARGET_HOME/.config/autostart/hotspot-hub.desktop" 2>/dev/null || true
+  fi
+  update-desktop-database "$TARGET_HOME/.local/share/applications" 2>/dev/null || true
 fi
 
 sudo install -Dm644 "$ROOT/hotspot-hub.desktop" /usr/share/applications/hotspot-hub.desktop
 sudo install -Dm644 "$ROOT/hotspot-hub-flet.desktop" /usr/share/applications/hotspot-hub-flet.desktop
 sudo install -Dm644 "$ROOT/hotspot-hub-qt.desktop" /usr/share/applications/hotspot-hub-qt.desktop
+sudo install -Dm644 "$ROOT/com.appveyor.flet.desktop" /usr/share/applications/com.appveyor.flet.desktop
 sudo install -Dm440 "$ROOT/src/hotspot-hub.sudoers" /etc/sudoers.d/hotspot-hub
 sudo install -Dm644 "$ROOT/man/hotspot-hub-cli.1" /usr/share/man/man1/hotspot-hub-cli.1
 sudo visudo -c

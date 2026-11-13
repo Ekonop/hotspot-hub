@@ -264,13 +264,114 @@ def cmd_off(args: argparse.Namespace) -> int:
 
 
 def cmd_restart(args: argparse.Namespace) -> int:
-    """Restart hotspot."""
-    print("Restarting hotspot...")
-    ok, msg = hub.hotspot_cycle()
+    """Restart hotspot or specific subsystem components."""
+    component = getattr(args, "component", "hotspot")
+    print(f"Restarting {component}...")
+    if component == "hotspot":
+        ok, msg = hub.hotspot_cycle()
+    else:
+        ok, msg = hub.restart_component_service(component)
     if ok:
         print(f"Success: {msg}")
         return 0
     print(f"Error: {msg}", file=sys.stderr)
+    return 1
+
+
+def cmd_diagnose(args: argparse.Namespace) -> int:
+    """Run comprehensive system, network, DNS, and bridge diagnostics."""
+    print("=" * 64)
+    print("  Hotspot Hub — Comprehensive Diagnostics & Health Doctor")
+    print("=" * 64)
+    report = hub.run_diagnostics_service()
+
+    def tag(ok: bool) -> str:
+        return "\033[92m[PASS]\033[0m" if ok else "\033[91m[FAIL]\033[0m"
+
+    def warn_tag(ok: bool) -> str:
+        return "\033[92m[PASS]\033[0m" if ok else "\033[93m[WARN]\033[0m"
+
+    # 1. Hotspot AP
+    ap = report.get("ap", {})
+    print(f"\n1. Hotspot AP ({ap.get('interface', 'ap0')}):")
+    print(f"   Status:       {tag(ap.get('active', False))} {'ACTIVE' if ap.get('active') else 'INACTIVE'}")
+    print(f"   IP Address:   {ap.get('ip') or 'None'}")
+    ch = ap.get('channel') or '?'
+    band = '2.4GHz' if ch in map(str, range(1, 15)) else ('5GHz' if ch != '?' else '?')
+    print(f"   Channel/Band: ch {ch} (Band: {band})")
+    print(f"   Clients:      {ap.get('clients_count', 0)} connected")
+
+    # 2. Uplink STA
+    sta = report.get("sta", {})
+    print(f"\n2. Wi-Fi Uplink ({sta.get('interface', 'wlan0')}):")
+    print(f"   Status:       {tag(sta.get('connected', False))} {'CONNECTED' if sta.get('connected') else 'DISCONNECTED'}")
+    print(f"   SSID:         {sta.get('ssid') or 'None'}")
+    print(f"   Channel:      ch {sta.get('channel') or '?'}")
+
+    # 3. Channel Sync
+    sync = report.get("sync", {})
+    print(f"\n3. Single-Radio Coherence:")
+    print(f"   Channel Sync: {tag(sync.get('in_sync', False))} {'IN SYNC' if sync.get('in_sync') else 'MISMATCH'}")
+    print(f"   Daemon:       {tag(sync.get('service_active', False))} {'ACTIVE' if sync.get('service_active') else 'INACTIVE'}")
+
+    # 4. Local DNS Resolver & Apple Private Relay
+    dns = report.get("dns", {})
+    print(f"\n4. Local DNS Resolver ({dns.get('server', '10.42.0.1')}):")
+    print(f"   Resolution:   {tag(dns.get('resolves_apple', False))} Latency: {dns.get('latency_ms', 0)}ms")
+    print(f"   Apple Relay:  {warn_tag(dns.get('apple_private_relay_unblocked', False))} {dns.get('private_relay_detail', '')}")
+
+    # 5. Routing & VPN Isolation
+    routing = report.get("routing", {})
+    print(f"\n5. Routing & VPN Policy:")
+    print(f"   Bypass Rule:  {tag(routing.get('bypass_rule_active', False))} pref 30 (evaluated before WARP)")
+    print(f"   IPv4 Forward: {tag(routing.get('ip_forward_ok', False))} {'ENABLED' if routing.get('ip_forward_ok') else 'DISABLED'}")
+    warp_str = "CONNECTED" if routing.get("warp_active") else "DISCONNECTED"
+    if routing.get("warp_pref"):
+        warp_str += f" (priority rule {routing.get('warp_pref')})"
+    print(f"   WARP Status:  {warp_str}")
+
+    # 6. Firewall
+    fw = report.get("firewall", {})
+    fw_ok = not fw.get("blocking_table_detected", False)
+    print(f"\n6. Firewall & Packet Forwarding:")
+    print(f"   Forwarding:   {tag(fw_ok)} {'CLEAN' if fw_ok else 'RESTRICTIVE DROP DETECTED'}")
+
+    # 7. Apple Ecosystem & AirPlay
+    apple = report.get("apple", {})
+    print(f"\n7. Apple Bridge & AirPlay:")
+    print(f"   AirPlay Svc:  {tag(apple.get('shairport_active', False))} {'ACTIVE' if apple.get('shairport_active') else 'INACTIVE'}")
+    print(f"   Avahi mDNS:   {tag(apple.get('avahi_active', False))} {'ACTIVE' if apple.get('avahi_active') else 'INACTIVE'}")
+    print(f"   Resolved IP:  {warn_tag(not apple.get('loopback_poisoned', False))} {apple.get('avahi_resolved_ip') or 'None'}")
+
+    print("\n" + "=" * 64)
+    if report.get("healthy"):
+        print("  \033[92mOVERALL HEALTH: HEALTHY — All network services operational.\033[0m")
+    else:
+        print("  \033[91mOVERALL HEALTH: DEGRADED — Run 'hotspot-hub-cli repair' to fix.\033[0m")
+        for err in report.get("errors", []):
+            print(f"   - Error: {err}")
+    for warn in report.get("warnings", []):
+        print(f"   - Warning: {warn}")
+    print("=" * 64)
+
+    if getattr(args, "json", False):
+        import json
+        print("\nJSON Report:\n" + json.dumps(report, indent=2))
+
+    return 0 if report.get("healthy") else 1
+
+
+def cmd_repair(args: argparse.Namespace) -> int:
+    """Run automated self-healing procedures for hotspot, routing, DNS, and bridge."""
+    print("Running Hotspot Hub Automated Repair & Self-Healing...")
+    ok, summary = hub.run_repair_service()
+    actions = summary.split(" | ") if summary else []
+    for act in actions:
+        print(f"  [FIX] {act}")
+    if ok:
+        print("\n\033[92mSuccess: All repair routines executed successfully.\033[0m")
+        return 0
+    print(f"\n\033[91mNotice: {summary}\033[0m", file=sys.stderr)
     return 1
 
 
@@ -547,8 +648,22 @@ def build_parser() -> argparse.ArgumentParser:
     p_off.set_defaults(func=cmd_off)
 
     # restart
-    p_restart = subparsers.add_parser("restart", help="Restart hotspot connection")
+    p_restart = subparsers.add_parser("restart", help="Restart hotspot connection or subsystem component")
+    p_restart.add_argument("component", nargs="?", default="hotspot",
+                           choices=["hotspot", "sync", "dns", "airplay", "all"],
+                           help="Component to restart (hotspot, sync, dns, airplay, all; default: hotspot)")
     p_restart.set_defaults(func=cmd_restart)
+
+    # doctor / diagnose
+    p_diag = subparsers.add_parser("doctor", aliases=["diagnose", "diag"],
+                                   help="Run comprehensive health checks on AP, STA, DNS, WARP, routing, and AirPlay")
+    p_diag.add_argument("--json", action="store_true", help="Output raw JSON diagnostic report")
+    p_diag.set_defaults(func=cmd_diagnose)
+
+    # repair / fix
+    p_repair = subparsers.add_parser("repair", aliases=["fix"],
+                                     help="Run automated self-healing procedures for routing, DNS, and firewall")
+    p_repair.set_defaults(func=cmd_repair)
 
     # clients
     p_clients = subparsers.add_parser("clients", help="List connected WiFi stations and signal strength")

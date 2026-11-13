@@ -47,12 +47,13 @@ from PIL import Image, ImageDraw
 
 def resolve_asset(filename: str, subdir: str = "assets") -> str | None:
     """Resolve asset or icon across local repository and system installation."""
-    for base in (REPO, "/usr/share/hotspot-hub", "/usr/share"):
-        if base == "/usr/share" and subdir == "icons":
+    for base in (REPO, "/usr/share/hotspot-hub", "/usr/share", os.path.expanduser("~/.local/share")):
+        if (base == "/usr/share" or base.endswith(".local/share")) and subdir == "icons":
             candidates = [
-                f"/usr/share/icons/hicolor/scalable/apps/{filename}",
-                f"/usr/share/icons/hicolor/128x128/apps/{filename}",
-                f"/usr/share/pixmaps/{filename}",
+                f"{base}/icons/hicolor/scalable/apps/{filename}",
+                f"{base}/icons/hicolor/256x256/apps/{filename}",
+                f"{base}/icons/hicolor/128x128/apps/{filename}",
+                f"{base}/pixmaps/{filename}",
             ]
             for c in candidates:
                 if os.path.isfile(c):
@@ -60,7 +61,34 @@ def resolve_asset(filename: str, subdir: str = "assets") -> str | None:
         p = os.path.join(base, subdir, filename)
         if os.path.isfile(p):
             return p
+        if subdir == "icons":
+            p_sub = os.path.join(base, subdir, "hicolor", "256x256", "apps", filename)
+            if os.path.isfile(p_sub):
+                return p_sub
     return None
+
+
+def sync_desktop_and_flet_icons() -> None:
+    """Ensure desktop taskbar and switcher icons are populated for Flet and KDE."""
+    try:
+        icon_256 = resolve_asset("hotspot-hub.png", "icons")
+        if not icon_256 or not os.path.isfile(icon_256):
+            candidate = os.path.join(REPO, "icons", "hicolor", "256x256", "apps", "hotspot-hub.png")
+            if os.path.isfile(candidate):
+                icon_256 = candidate
+        if icon_256 and os.path.isfile(icon_256):
+            flet_cache = os.path.expanduser("~/.flet/client")
+            if os.path.isdir(flet_cache):
+                for root, _, files in os.walk(flet_cache):
+                    if os.path.basename(root) == "data" and "app_icon.png" in files:
+                        target = os.path.join(root, "app_icon.png")
+                        try:
+                            if not os.path.exists(target) or os.path.getsize(target) != os.path.getsize(icon_256):
+                                shutil.copyfile(icon_256, target)
+                        except Exception:
+                            pass
+    except Exception:
+        pass
 
 
 # ── Shared state & events ────────────────────────────────────────────
@@ -244,7 +272,8 @@ def tray_thread() -> None:
         pystray.MenuItem("WARP Connect", lambda i, it: run_bg(lambda: hub.warp("connect"))),
         pystray.MenuItem("WARP Disconnect", lambda i, it: run_bg(lambda: hub.warp("disconnect"))),
         pystray.MenuItem("Restart Channel Sync", lambda i, it: run_bg(hub.sync_restart_service)),
-        pystray.MenuItem("Fix Routing Table", lambda i, it: run_bg(hub.fix_routing_service)),
+        pystray.MenuItem("Quick Repair Hotspot & DNS", lambda i, it: run_bg(hub.run_repair_service)),
+        pystray.MenuItem("Restart AirPlay Bridge", lambda i, it: run_bg(lambda: hub.restart_component_service("airplay"))),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("Connected Clients…", on_clients),
         pystray.MenuItem("Traffic Inspector (RustNet)…", lambda i, it: subprocess.Popen(["xdg-open", "http://localhost:9090"])),
@@ -313,7 +342,7 @@ def main(page: ft.Page) -> None:
         page.window.visible = not hide_on_start
 
         try:
-            icon_p = resolve_asset("hotspot-hub.svg", "icons")
+            icon_p = resolve_asset("hotspot-hub.png", "icons") or resolve_asset("hotspot-hub.svg", "icons")
             if icon_p:
                 page.window.icon = icon_p
         except Exception:
@@ -1472,16 +1501,161 @@ def main(page: ft.Page) -> None:
     # Maintenance & Troubleshooting Card
     sys_diag_text = register_text(ft.Text("Channel sync: active · Gateway: checking…", size=11, font_family="monospace"))
 
+    def show_diagnostics_dialog() -> None:
+        """Run deep network & hotspot diagnostics and display health dialog."""
+        rep = hub.run_diagnostics_service()
+
+        def status_row(title: str, ok: bool, detail: str) -> ft.Control:
+            icon_color = SUCCESS if ok else DANGER
+            icon = ft.Icons.CHECK_CIRCLE_ROUNDED if ok else ft.Icons.ERROR_ROUNDED
+            return ft.Container(
+                content=ft.Row(
+                    [
+                        ft.Icon(icon, color=icon_color, size=16),
+                        ft.Column(
+                            [
+                                ft.Text(title, size=13, weight=ft.FontWeight.W_600),
+                                ft.Text(detail, size=11, color=muted_color(page)),
+                            ],
+                            spacing=1,
+                            expand=True,
+                        ),
+                    ],
+                    spacing=8,
+                    vertical_alignment=ft.CrossAxisAlignment.START,
+                ),
+                padding=ft.Padding(0, 2, 0, 2),
+            )
+
+        ap = rep.get("ap", {})
+        sta = rep.get("sta", {})
+        sync = rep.get("sync", {})
+        dns = rep.get("dns", {})
+        routing = rep.get("routing", {})
+        fw = rep.get("firewall", {})
+        apple = rep.get("apple", {})
+
+        items = [
+            status_row(
+                "Hotspot AP (ap0)",
+                ap.get("active", False),
+                f"{'Active' if ap.get('active') else 'Inactive'} · IP: {ap.get('ip') or 'None'} · ch {ap.get('channel') or '?'}",
+            ),
+            status_row(
+                "Wi-Fi Uplink (wlan0)",
+                sta.get("connected", False),
+                f"{sta.get('ssid') or 'Disconnected'} · ch {sta.get('channel') or '?'}",
+            ),
+            status_row(
+                "Single-Radio Coherence",
+                sync.get("in_sync", False) and sync.get("service_active", False),
+                f"{'In Sync' if sync.get('in_sync') else 'Mismatch'} · Daemon: {'Active' if sync.get('service_active') else 'Inactive'}",
+            ),
+            status_row(
+                "Local DNS Resolver",
+                dns.get("resolves_apple", False) and dns.get("apple_private_relay_unblocked", False),
+                f"Latency: {dns.get('latency_ms', 0)}ms · Private Relay: {dns.get('private_relay_detail', 'ok')}",
+            ),
+            status_row(
+                "Routing & VPN Isolation",
+                routing.get("bypass_rule_active", False) and routing.get("ip_forward_ok", False),
+                f"Bypass: {'Pref 30 Active' if routing.get('bypass_rule_active') else 'Missing'} · IPv4 Forward: {'On' if routing.get('ip_forward_ok') else 'Off'} · WARP: {'Connected' if routing.get('warp_active') else 'Disconnected'}",
+            ),
+            status_row(
+                "Firewall Forwarding",
+                not fw.get("blocking_table_detected", False),
+                "Clean forwarding" if not fw.get("blocking_table_detected") else "Restrictive drop chain detected",
+            ),
+            status_row(
+                "Apple Bridge & AirPlay",
+                apple.get("shairport_active", False) and not apple.get("loopback_poisoned", False),
+                f"AirPlay: {'Active' if apple.get('shairport_active') else 'Inactive'} · Avahi IP: {apple.get('avahi_resolved_ip') or 'None'}",
+            ),
+        ]
+
+        def on_repair_click(e: Any) -> None:
+            page.pop_dialog()
+            run_async_action(hub.run_repair_service, feedback="Automated repair completed")
+
+        overall_ok = rep.get("healthy", False)
+        dlg = ft.AlertDialog(
+            title=ft.Row(
+                [
+                    ft.Icon(
+                        ft.Icons.HEALTH_AND_SAFETY_ROUNDED,
+                        color=SUCCESS if overall_ok else DANGER,
+                        size=20,
+                    ),
+                    ft.Text(
+                        "Hotspot & Network Diagnostics",
+                        weight=ft.FontWeight.W_700,
+                        size=15,
+                    ),
+                ],
+                spacing=8,
+            ),
+            content=ft.Container(
+                content=ft.Column(
+                    [
+                        ft.Text(
+                            "Status: " + ("All Subsystems Healthy" if overall_ok else "Issues Detected — Repair Recommended"),
+                            color=SUCCESS if overall_ok else DANGER,
+                            size=12,
+                            weight=ft.FontWeight.W_600,
+                        ),
+                        ft.Divider(height=1),
+                        *items,
+                    ],
+                    spacing=6,
+                    tight=True,
+                ),
+                width=450,
+            ),
+            actions=[
+                ft.TextButton("Close", on_click=lambda e: page.pop_dialog()),
+                ft.FilledButton(
+                    "Auto-Repair",
+                    icon=ft.Icons.AUTO_FIX_HIGH_ROUNDED,
+                    on_click=on_repair_click,
+                ),
+            ],
+        )
+        page.show_dialog(dlg)
+
+    btn_diagnostics = action_btn(
+        "Run Diagnostics",
+        lambda e: show_diagnostics_dialog(),
+        icon=ft.Icons.HEALTH_AND_SAFETY_ROUNDED,
+        variant="filled",
+    )
+    btn_auto_repair = action_btn(
+        "One-Click Repair",
+        lambda e: run_async_action(hub.run_repair_service, feedback="Hotspot & DNS repair applied"),
+        icon=ft.Icons.AUTO_FIX_HIGH_ROUNDED,
+        variant="filled",
+    )
     btn_sync_restart = action_btn(
-        "Restart Channel Sync",
+        "Restart Sync",
         lambda e: run_async_action(hub.sync_restart_service, feedback="Channel sync restarted"),
         icon=ft.Icons.SYNC_ROUNDED,
         variant="outlined",
     )
-    btn_fix_routing = action_btn(
-        "Fix Routing Table",
-        lambda e: run_async_action(hub.fix_routing_service, feedback="Routing table restored"),
-        icon=ft.Icons.BUILD_ROUNDED,
+    btn_dns_restart = action_btn(
+        "Restart DNS",
+        lambda e: run_async_action(lambda: hub.restart_component_service("dns"), feedback="dnsmasq reloaded"),
+        icon=ft.Icons.DNS_ROUNDED,
+        variant="outlined",
+    )
+    btn_airplay_restart = action_btn(
+        "Restart AirPlay",
+        lambda e: run_async_action(lambda: hub.restart_component_service("airplay"), feedback="AirPlay & Avahi restarted"),
+        icon=ft.Icons.SPEAKER_ROUNDED,
+        variant="outlined",
+    )
+    btn_master_restart = action_btn(
+        "Restart Hotspot",
+        lambda e: run_async_action(lambda: hub.restart_component_service("hotspot"), feedback="Hotspot restarted"),
+        icon=ft.Icons.RESTART_ALT_ROUNDED,
         variant="outlined",
     )
 
@@ -1491,14 +1665,19 @@ def main(page: ft.Page) -> None:
                 ft.Row(
                     [
                         ft.Icon(ft.Icons.BUILD_CIRCLE_ROUNDED, size=16, color=PRIMARY),
-                        register_text(ft.Text("Troubleshooting & Recovery", size=14, weight=ft.FontWeight.W_700)),
+                        register_text(ft.Text("Troubleshooting & Diagnostics Suite", size=14, weight=ft.FontWeight.W_700)),
                     ],
                     spacing=6,
                 ),
                 sys_diag_text,
                 ft.Row(
-                    [btn_sync_restart, btn_fix_routing],
+                    [btn_diagnostics, btn_auto_repair],
                     spacing=8,
+                ),
+                ft.Row(
+                    [btn_master_restart, btn_sync_restart, btn_dns_restart, btn_airplay_restart],
+                    spacing=8,
+                    wrap=True,
                 ),
             ],
             spacing=8,
@@ -2298,6 +2477,7 @@ def main(page: ft.Page) -> None:
 # ── Entry point ──────────────────────────────────────────────────────
 def run_app() -> None:
     os.environ["FLET_APP_ID"] = "hotspot-hub"
+    sync_desktop_and_flet_icons()
     hide_start = os.environ.get("FLET_HIDE_WINDOW_ON_START", "true").lower() not in ("false", "0", "no")
     if "--show" in sys.argv:
         hide_start = False
