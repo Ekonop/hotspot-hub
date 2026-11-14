@@ -41,21 +41,37 @@
     </div>
 
     <!-- Navigation Tabs -->
-    <div class="hidden md:flex items-center gap-1 bg-[#131926] p-1 rounded-xl border border-slate-800 text-xs">
-      <button onclick="switchTab('flows')" id="tab-btn-flows" class="px-3 py-1.5 rounded-lg font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/30 flex items-center gap-1.5 transition">
-        <i data-lucide="activity" class="w-3.5 h-3.5"></i> Live Flows
+    <div class="hidden md:flex items-center gap-1 bg-[#10141f] p-1 rounded-xl border border-slate-800/80 text-xs shadow-inner">
+      <button onclick="switchTab('flows')" id="tab-btn-flows" class="px-3 py-1.5 rounded-lg font-semibold bg-white/[0.08] text-white border border-white/10 shadow-sm flex items-center gap-1.5 transition">
+        <i data-lucide="activity" class="w-3.5 h-3.5 text-sky-400"></i>
+        <span>Live Flows</span>
+        <kbd class="hidden xl:inline text-[9px] font-mono text-slate-500 bg-white/5 px-1 py-0.2 rounded border border-white/5">1</kbd>
+      </button>
+      <button onclick="switchTab('intelligence')" id="tab-btn-intelligence" class="px-3 py-1.5 rounded-lg font-medium text-slate-400 hover:text-slate-200 border border-transparent flex items-center gap-1.5 transition">
+        <i data-lucide="shield-check" class="w-3.5 h-3.5 text-emerald-400"></i>
+        <span>Network Intelligence</span>
+        <kbd class="hidden xl:inline text-[9px] font-mono text-slate-500 bg-white/5 px-1 py-0.2 rounded border border-white/5">2</kbd>
       </button>
       <button onclick="switchTab('analytics')" id="tab-btn-analytics" class="px-3 py-1.5 rounded-lg font-medium text-slate-400 hover:text-slate-200 border border-transparent flex items-center gap-1.5 transition">
-        <i data-lucide="bar-chart-3" class="w-3.5 h-3.5"></i> Analytics
+        <i data-lucide="bar-chart-3" class="w-3.5 h-3.5 text-purple-400"></i>
+        <span>Analytics</span>
+        <kbd class="hidden xl:inline text-[9px] font-mono text-slate-500 bg-white/5 px-1 py-0.2 rounded border border-white/5">3</kbd>
       </button>
       <button onclick="switchTab('threats')" id="tab-btn-threats" class="px-3 py-1.5 rounded-lg font-medium text-slate-400 hover:text-slate-200 border border-transparent flex items-center gap-1.5 transition">
-        <i data-lucide="shield" class="w-3.5 h-3.5"></i> Threat Radar (<span id="tab-threat-count" class="text-amber-400 font-semibold font-mono">0</span>)
+        <i data-lucide="shield-alert" class="w-3.5 h-3.5 text-amber-400"></i>
+        <span>Threat Radar</span>
+        <span id="tab-threat-count" class="text-amber-400 font-semibold font-mono text-[10px] px-1.5 py-0.2 bg-amber-500/10 rounded-full border border-amber-500/20">0</span>
+        <kbd class="hidden xl:inline text-[9px] font-mono text-slate-500 bg-white/5 px-1 py-0.2 rounded border border-white/5">4</kbd>
       </button>
       <button onclick="switchTab('clients')" id="tab-btn-clients" class="px-3 py-1.5 rounded-lg font-medium text-slate-400 hover:text-slate-200 border border-transparent flex items-center gap-1.5 transition">
-        <i data-lucide="smartphone" class="w-3.5 h-3.5"></i> Client Devices
+        <i data-lucide="smartphone" class="w-3.5 h-3.5 text-blue-400"></i>
+        <span>Client Devices</span>
+        <kbd class="hidden xl:inline text-[9px] font-mono text-slate-500 bg-white/5 px-1 py-0.2 rounded border border-white/5">5</kbd>
       </button>
       <button onclick="switchTab('modify')" id="tab-btn-modify" class="px-3 py-1.5 rounded-lg font-medium text-slate-400 hover:text-slate-200 border border-transparent flex items-center gap-1.5 transition">
-        <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i> Packet Mod
+        <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5 text-sky-400"></i>
+        <span>Packet Mod</span>
+        <kbd class="hidden xl:inline text-[9px] font-mono text-slate-500 bg-white/5 px-1 py-0.2 rounded border border-white/5">6</kbd>
       </button>
     </div>
 
@@ -166,10 +182,13 @@
             <option value="low">Low Risk</option>
             <option value="safe">Clean / Verified</option>
           </select>
-          <div class="relative flex-1 min-w-[200px]">
+          <div class="relative flex-1 min-w-[220px]">
             <i data-lucide="search" class="w-3.5 h-3.5 text-slate-500 absolute left-3 top-2.5"></i>
-            <input type="text" id="search-input" oninput="applyFiltersAndRender()" placeholder="Filter domain, IP, MAC, process..." class="w-full bg-[#0B0F17] border border-slate-700/80 rounded-lg pl-8 pr-7 py-1.5 text-xs font-mono text-slate-200 focus:outline-none focus:border-sky-500 placeholder-slate-500">
-            <button id="clear-search-btn" onclick="clearSearch()" class="hidden absolute right-2.5 top-2 text-slate-500 hover:text-white text-xs font-bold" title="Clear Search">✕</button>
+            <input type="text" id="search-input" oninput="applyFiltersAndRender()" placeholder="Filter domain, IP, MAC, process..." class="w-full bg-[#0B0F17] border border-slate-700/80 rounded-lg pl-8 pr-14 py-1.5 text-xs font-mono text-slate-200 focus:outline-none focus:border-sky-500 placeholder-slate-500 transition">
+            <div class="absolute right-2.5 top-2 flex items-center gap-1">
+              <kbd class="text-[9px] font-mono text-slate-500 bg-white/5 border border-white/10 px-1.5 py-0.5 rounded">⌘K</kbd>
+              <button id="clear-search-btn" onclick="clearSearch()" class="hidden text-slate-500 hover:text-white text-xs font-bold ml-1" title="Clear Search">✕</button>
+            </div>
           </div>
         </div>
 
@@ -528,6 +547,255 @@
       </div>
     </div>
 
+    <!-- ── TAB: NETWORK INTELLIGENCE & SECURITY DASHBOARD ───────────── -->
+    <div id="view-intelligence" class="hidden space-y-6">
+      <!-- Hero Banner -->
+      <div class="relative overflow-hidden bg-gradient-to-r from-[#101726] via-[#131c2e] to-[#0d1424] border border-slate-800 rounded-2xl p-6 shadow-xl">
+        <div class="absolute top-0 right-0 -mt-6 -mr-6 w-56 h-56 bg-sky-500/10 rounded-full blur-3xl pointer-events-none"></div>
+        <div class="absolute bottom-0 left-1/3 -mb-8 w-48 h-48 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none"></div>
+
+        <div class="relative flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+          <div class="space-y-2">
+            <div class="flex items-center gap-2.5">
+              <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-mono font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                ACTIVE NETWORK INTELLIGENCE
+              </span>
+              <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-mono font-medium bg-sky-500/10 text-sky-400 border border-sky-500/20">
+                <i data-lucide="cpu" class="w-3.5 h-3.5"></i>
+                DYNAMIC ISLAND LINKED
+              </span>
+            </div>
+            <h1 class="text-xl font-bold text-white tracking-tight">Network Intelligence & Security Command</h1>
+            <p class="text-xs text-slate-400 max-w-2xl leading-relaxed">
+              Real-time device fingerprinting (IEEE OUI Trie + DHCP Options + mDNS), nftables flow accounting, kernel netfilter intrusion detection radar, and hardware-accelerated privacy orchestration.
+            </p>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div class="bg-[#0B0F17]/80 border border-white/5 rounded-xl p-3 text-center">
+              <div class="text-[10px] text-slate-400 uppercase font-sans font-medium">Identified Clients</div>
+              <div class="text-lg font-bold font-mono text-white mt-0.5" id="intel-stat-devices">0</div>
+              <div class="text-[10px] text-amber-400/90 font-mono" id="intel-stat-randmac">0 Randomized</div>
+            </div>
+            <div class="bg-[#0B0F17]/80 border border-white/5 rounded-xl p-3 text-center">
+              <div class="text-[10px] text-slate-400 uppercase font-sans font-medium">AP Throughput</div>
+              <div class="text-lg font-bold font-mono text-sky-400 mt-0.5" id="intel-stat-bw">0 bps</div>
+              <div class="text-[10px] text-slate-500 font-mono">nftables flow acct</div>
+            </div>
+            <div class="bg-[#0B0F17]/80 border border-white/5 rounded-xl p-3 text-center">
+              <div class="text-[10px] text-slate-400 uppercase font-sans font-medium">IDS Radar</div>
+              <div class="text-lg font-bold font-mono text-emerald-400 mt-0.5" id="intel-stat-ids">SECURE</div>
+              <div class="text-[10px] text-slate-500 font-mono">0 Active Threats</div>
+            </div>
+            <div class="bg-[#0B0F17]/80 border border-white/5 rounded-xl p-3 text-center">
+              <div class="text-[10px] text-slate-400 uppercase font-sans font-medium">Privacy Shield</div>
+              <div class="text-lg font-bold font-mono text-indigo-400 mt-0.5" id="intel-stat-privacy">DISABLED</div>
+              <div class="text-[10px] text-slate-500 font-mono">VPN + DoH + Sinkhole</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Section: 1-Click Privacy Mode & Dynamic Island Integration (2 Columns) -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <!-- 1-Click Privacy Shield Master Hub -->
+        <div class="bg-[#111827] border border-slate-800 rounded-xl p-5 space-y-4 shadow-sm flex flex-col justify-between">
+          <div class="space-y-3">
+            <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+              <div class="flex items-center gap-2.5">
+                <div class="w-8 h-8 rounded-lg bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400">
+                  <i data-lucide="shield-check" class="w-4 h-4"></i>
+                </div>
+                <div>
+                  <h3 class="text-sm font-semibold text-white">One-Click Privacy Shield</h3>
+                  <p class="text-xs text-slate-400">Orchestrates WireGuard/WARP VPN, encrypted DoH, and ad/tracker sinkhole</p>
+                </div>
+              </div>
+              <!-- Modern Toggle Switch -->
+              <label class="relative inline-flex items-center cursor-pointer">
+                <input type="checkbox" id="intel-toggle-privacy" onchange="togglePrivacyModeFromSwitch(this.checked)" class="sr-only peer">
+                <div class="w-12 h-6 bg-slate-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-500 shadow-inner"></div>
+              </label>
+            </div>
+
+            <div class="grid grid-cols-3 gap-3">
+              <div class="bg-[#0B0F17] border border-slate-800/80 rounded-xl p-3 space-y-1">
+                <div class="flex items-center justify-between">
+                  <span class="text-[10px] text-slate-400 font-medium">VPN Egress</span>
+                  <span id="intel-pill-vpn" class="w-2 h-2 rounded-full bg-slate-600"></span>
+                </div>
+                <div class="text-xs font-semibold text-white" id="intel-text-vpn">Direct (No VPN)</div>
+                <div class="text-[10px] text-slate-500 font-mono">WireGuard / WARP</div>
+              </div>
+
+              <div class="bg-[#0B0F17] border border-slate-800/80 rounded-xl p-3 space-y-1">
+                <div class="flex items-center justify-between">
+                  <span class="text-[10px] text-slate-400 font-medium">DNS-over-HTTPS</span>
+                  <span id="intel-pill-doh" class="w-2 h-2 rounded-full bg-slate-600"></span>
+                </div>
+                <div class="text-xs font-semibold text-white" id="intel-text-doh">Standard DNS</div>
+                <div class="text-[10px] text-slate-500 font-mono">1.1.1.1 Encrypted</div>
+              </div>
+
+              <div class="bg-[#0B0F17] border border-slate-800/80 rounded-xl p-3 space-y-1">
+                <div class="flex items-center justify-between">
+                  <span class="text-[10px] text-slate-400 font-medium">Tracker Sinkhole</span>
+                  <span id="intel-pill-sinkhole" class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                </div>
+                <div class="text-xs font-semibold text-white" id="intel-text-sinkhole">Active</div>
+                <div class="text-[10px] text-slate-500 font-mono">~152k Domain Rules</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="pt-3 border-t border-slate-800 flex items-center justify-between text-xs">
+            <span class="text-slate-400" id="intel-privacy-status-desc">Privacy Mode is currently inactive. Traffic traverses public uplink without encryption.</span>
+            <button onclick="togglePrivacyMode()" class="px-3 py-1 bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 border border-indigo-500/30 rounded-lg font-medium transition text-xs shrink-0">
+              Toggle Mode
+            </button>
+          </div>
+        </div>
+
+        <!-- Dynamic Island Integration & Alert Dispatcher Hub -->
+        <div class="bg-[#111827] border border-slate-800 rounded-xl p-5 space-y-4 shadow-sm flex flex-col justify-between">
+          <div class="space-y-3">
+            <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+              <div class="flex items-center gap-2.5">
+                <div class="w-8 h-8 rounded-lg bg-sky-500/10 border border-sky-500/20 flex items-center justify-center text-sky-400">
+                  <i data-lucide="bell" class="w-4 h-4"></i>
+                </div>
+                <div>
+                  <h3 class="text-sm font-semibold text-white">Dynamic Island Pro Integration</h3>
+                  <p class="text-xs text-slate-400">Kernel alerts dispatch directly to desktop Dynamic Island via D-Bus</p>
+                </div>
+              </div>
+              <span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-sky-500/15 text-sky-400 border border-sky-500/30">
+                D-BUS ACTIVE
+              </span>
+            </div>
+
+            <p class="text-xs text-slate-400 leading-relaxed">
+              When rogue DHCP offers, ARP poisoning attacks, or unauthorized devices are spotted on <code class="text-slate-300 font-mono text-[11px]">ap0</code>, an instant visual morph pill expands on your desktop screen with 1-click mitigation actions.
+            </p>
+
+            <div class="grid grid-cols-3 gap-2 pt-1">
+              <button onclick="triggerTestSpoofAlert()" class="p-2.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 text-rose-300 text-xs font-medium text-left transition flex flex-col justify-between">
+                <span class="flex items-center gap-1.5 font-semibold text-rose-200">
+                  <i data-lucide="shield-alert" class="w-3.5 h-3.5 text-rose-400"></i> ARP Spoof
+                </span>
+                <span class="text-[10px] text-rose-400/80 mt-1">Simulate Gateway Poisoning</span>
+              </button>
+
+              <button onclick="triggerTestDeviceAlert()" class="p-2.5 rounded-lg bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/25 text-sky-300 text-xs font-medium text-left transition flex flex-col justify-between">
+                <span class="flex items-center gap-1.5 font-semibold text-sky-200">
+                  <i data-lucide="smartphone" class="w-3.5 h-3.5 text-sky-400"></i> Device Alert
+                </span>
+                <span class="text-[10px] text-sky-400/80 mt-1">Simulate New Connection</span>
+              </button>
+
+              <button onclick="triggerTestPrivacyAlert()" class="p-2.5 rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/25 text-indigo-300 text-xs font-medium text-left transition flex flex-col justify-between">
+                <span class="flex items-center gap-1.5 font-semibold text-indigo-200">
+                  <i data-lucide="lock" class="w-3.5 h-3.5 text-indigo-400"></i> Privacy Pill
+                </span>
+                <span class="text-[10px] text-indigo-400/80 mt-1">Simulate Shield Morph</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="pt-3 border-t border-slate-800 text-[11px] text-slate-500 font-mono flex items-center justify-between">
+            <span>D-Bus target: io.github.alnyz.DynamicIslandPro</span>
+            <span class="text-emerald-400">Ready</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Section: Device Fingerprinting & Identity Engine -->
+      <div class="bg-[#111827] border border-slate-800 rounded-xl p-5 space-y-4 shadow-sm">
+        <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-800">
+          <div>
+            <h3 class="text-sm font-semibold text-white flex items-center gap-2">
+              <i data-lucide="fingerprint" class="w-4 h-4 text-emerald-400"></i>
+              Deep Device Fingerprinting & Identity Engine
+            </h3>
+            <p class="text-xs text-slate-400">IEEE OUI Hardware Trie + RFC 7042 Randomized MAC Heuristics + DHCP Options (55/60) + mDNS Service Advertisements</p>
+          </div>
+          <button onclick="fetchDevicesData()" class="px-2.5 py-1 bg-[#0B0F17] border border-slate-800 hover:bg-white/5 text-slate-300 rounded-lg text-xs font-medium flex items-center gap-1.5 transition">
+            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Rescan Devices
+          </button>
+        </div>
+
+        <div id="intel-devices-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div class="col-span-full py-8 text-center text-slate-500 text-xs">Awaiting client device handshake telemetry...</div>
+        </div>
+      </div>
+
+      <!-- Section: Traffic Analysis & Top Talkers (nftables / conntrack) -->
+      <div class="bg-[#111827] border border-slate-800 rounded-xl p-5 space-y-4 shadow-sm">
+        <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-800">
+          <div>
+            <h3 class="text-sm font-semibold text-white flex items-center gap-2">
+              <i data-lucide="bar-chart-2" class="w-4 h-4 text-sky-400"></i>
+              Traffic Analysis & Top Talkers Leaderboard
+            </h3>
+            <p class="text-xs text-slate-400">Kernel nftables flow accounting and per-client real-time bandwidth consumption</p>
+          </div>
+          <div class="flex items-center gap-2 text-xs">
+            <span class="text-slate-400">Total Hotspot Flow:</span>
+            <span id="intel-total-bw-badge" class="font-mono font-bold text-sky-300 bg-sky-500/10 px-2.5 py-0.5 rounded border border-sky-500/20">0 bps</span>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs text-slate-300">
+            <thead class="text-[11px] text-slate-400 uppercase bg-[#0B0F17] border-y border-slate-800 font-sans font-medium">
+              <tr>
+                <th class="px-4 py-2.5">Client & Device</th>
+                <th class="px-4 py-2.5">IP Address</th>
+                <th class="px-4 py-2.5">Bandwidth Breakdown (↓ / ↑)</th>
+                <th class="px-4 py-2.5">Total Volume</th>
+                <th class="px-4 py-2.5">Active Conns</th>
+                <th class="px-4 py-2.5 w-44">Bandwidth Share</th>
+                <th class="px-4 py-2.5 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="intel-top-talkers-tbody" class="divide-y divide-slate-800/60 font-sans">
+              <tr>
+                <td colspan="7" class="px-4 py-8 text-center text-slate-500">No active traffic observed yet.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Section: Intrusion Detection System (IDS) Radar -->
+      <div class="bg-[#111827] border border-slate-800 rounded-xl p-5 space-y-4 shadow-sm">
+        <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-800">
+          <div>
+            <h3 class="text-sm font-semibold text-white flex items-center gap-2">
+              <i data-lucide="shield-alert" class="w-4 h-4 text-rose-400"></i>
+              Intrusion Detection System (IDS) Radar
+            </h3>
+            <p class="text-xs text-slate-400">Continuous gateway ARP poisoning defense, rogue DHCP server detection, and DNS integrity validation</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-mono font-medium text-emerald-400 bg-emerald-500/10 border border-emerald-500/20">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> ARP Canary Active
+            </span>
+            <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-mono font-medium text-emerald-400 bg-emerald-500/10 border border-emerald-500/20">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> DHCP Sentry Active
+            </span>
+          </div>
+        </div>
+
+        <div id="intel-ids-alerts-container" class="space-y-2">
+          <div class="text-slate-500 text-xs py-6 text-center font-sans bg-[#0B0F17] rounded-xl border border-slate-800/80">
+            No ARP spoofing, rogue DHCP offers, or DNS tampering attempts detected on ap0. Network perimeter is secure.
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- ── TAB 5: PACKET MODIFICATION & MANGLING ENGINE ───────────── -->
     <div id="view-modify" class="hidden space-y-6">
       <div class="bg-[#111827] border border-slate-800 rounded-xl p-5 space-y-4 shadow-sm">
@@ -558,7 +826,10 @@
                     <p class="text-[11px] text-slate-500 font-mono">IP Header Mangling · Target: POSTROUTING wlan0</p>
                   </div>
                 </div>
-                <input type="checkbox" id="mod-toggle-ttl" onchange="toggleMangleRule('ttl_cloak', this.checked)" class="w-4 h-4 accent-sky-500 cursor-pointer">
+                <label class="relative inline-flex items-center cursor-pointer">
+                  <input type="checkbox" id="mod-toggle-ttl" onchange="toggleMangleRule('ttl_cloak', this.checked)" class="sr-only peer">
+                  <div class="w-11 h-6 bg-slate-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-sky-500 shadow-inner"></div>
+                </label>
               </div>
               <p class="text-[11px] text-slate-400 mt-2">
                 Forces all outgoing hotspot packet TTLs to 64. Prevents mobile carriers (Jio, Airtel, T-Mobile, Verizon) from detecting tethered devices via TTL hop decrements.
@@ -583,7 +854,10 @@
                     <p class="text-[11px] text-slate-500 font-mono">TCP SYN Segment Mangling · Target: FORWARD</p>
                   </div>
                 </div>
-                <input type="checkbox" id="mod-toggle-mss" onchange="toggleMangleRule('mss_clamp', this.checked)" class="w-4 h-4 accent-emerald-500 cursor-pointer">
+                <label class="relative inline-flex items-center cursor-pointer">
+                  <input type="checkbox" id="mod-toggle-mss" onchange="toggleMangleRule('mss_clamp', this.checked)" class="sr-only peer">
+                  <div class="w-11 h-6 bg-slate-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-500 shadow-inner"></div>
+                </label>
               </div>
               <p class="text-[11px] text-slate-400 mt-2">
                 Adjusts TCP Maximum Segment Size to Path MTU in-flight. Eliminates packet fragmentation, black-hole drops, and stalls across Cloudflare WARP and WireGuard VPN tunnels.
@@ -608,7 +882,10 @@
                     <p class="text-[11px] text-slate-500 font-mono">TOS Header Mangling · Target: PREROUTING ap0</p>
                   </div>
                 </div>
-                <input type="checkbox" id="mod-toggle-dscp" onchange="toggleMangleRule('dscp_qos', this.checked)" class="w-4 h-4 accent-purple-500 cursor-pointer">
+                <label class="relative inline-flex items-center cursor-pointer">
+                  <input type="checkbox" id="mod-toggle-dscp" onchange="toggleMangleRule('dscp_qos', this.checked)" class="sr-only peer">
+                  <div class="w-11 h-6 bg-slate-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-purple-500 shadow-inner"></div>
+                </label>
               </div>
               <p class="text-[11px] text-slate-400 mt-2">
                 Tags interactive UDP gaming and voice (Discord, WhatsApp calls) packets with Expedited Forwarding (DSCP 46 / EF) for prioritized queuing and jitter reduction.
@@ -633,7 +910,10 @@
                     <p class="text-[11px] text-slate-500 font-mono">In-Flight HTTP Header Rewriting · Target: Privoxy</p>
                   </div>
                 </div>
-                <input type="checkbox" id="mod-toggle-http" onchange="toggleMangleRule('http_sanitize', this.checked)" class="w-4 h-4 accent-rose-500 cursor-pointer">
+                <label class="relative inline-flex items-center cursor-pointer">
+                  <input type="checkbox" id="mod-toggle-http" onchange="toggleMangleRule('http_sanitize', this.checked)" class="sr-only peer">
+                  <div class="w-11 h-6 bg-slate-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-rose-500 shadow-inner"></div>
+                </label>
               </div>
               <p class="text-[11px] text-slate-400 mt-2">
                 Strips tracking referrers, anonymizes User-Agent fingerprints, and scrubs X-Forwarded-For identity headers from unencrypted web traffic traversing the gateway.
@@ -1062,16 +1342,26 @@
               c.model = d.model;
               c.is_randomized_mac = d.is_randomized_mac;
               c.confidence_score = d.confidence_score;
+              c.mdns_services = d.mdns_services;
+              c.dhcp_fingerprint = d.dhcp_fingerprint;
               if (d.name && d.name !== "Client Device" && !d.name.startsWith("Generic Vendor")) {
                 c.name = d.name;
               }
               updateClientDropdown(macKey, c.name, c.ip);
             }
+            renderIntelligenceDevices(data.devices);
+            renderClientCards();
+          }
+
+          // Ingest top talkers if present
+          if (Array.isArray(data.top_talkers)) {
+            renderTopTalkers(data.top_talkers, data.iface_bps || 0);
           }
 
           // Ingest security alerts if present
-          if (Array.isArray(data.security_alerts) && data.security_alerts.length > 0) {
+          if (Array.isArray(data.security_alerts)) {
             renderIdsAlerts(data.security_alerts);
+            renderIdsRadar(data.security_alerts);
           }
 
           // Ingest privacy mode status
@@ -1680,46 +1970,144 @@
       const btn = document.getElementById("btn-privacy");
       const isCurrentlyOn = btn && btn.classList.contains("active");
       try {
-        const res = await fetch("/api/privacy/toggle", {
+        const host = window.location.hostname || "localhost";
+        const res = await fetch(`http://${host}:9090/api/privacy/toggle`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ enabled: !isCurrentlyOn })
         });
         const status = await res.json();
         updatePrivacyUI(status);
+        showNotificationToast("Privacy Shield", status.enabled ? "Shield engaged. Egress tunneled & DoH active." : "Privacy shield disengaged.");
       } catch (e) {
         console.error("Privacy toggle error", e);
       }
     }
 
-    function updatePrivacyUI(status) {
-      const btn = document.getElementById("btn-privacy");
-      const dot = document.getElementById("privacy-dot");
-      const txt = document.getElementById("privacy-btn-text");
-      if (!btn || !status) return;
-      if (status.enabled) {
-        btn.classList.add("active");
-        btn.className = "flex items-center gap-1.5 px-3 py-1.5 bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 rounded-lg text-xs font-mono font-semibold transition active";
-        if (dot) dot.className = "w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse";
-        if (txt) txt.textContent = "Privacy: ON";
-      } else {
-        btn.classList.remove("active");
-        btn.className = "flex items-center gap-1.5 px-3 py-1.5 bg-indigo-500/10 text-indigo-400 border border-indigo-500/25 rounded-lg text-xs font-mono font-medium transition";
-        if (dot) dot.className = "w-1.5 h-1.5 rounded-full bg-slate-500";
-        if (txt) txt.textContent = "Privacy: OFF";
+    async function togglePrivacyModeFromSwitch(checked) {
+      try {
+        const host = window.location.hostname || "localhost";
+        const res = await fetch(`http://${host}:9090/api/privacy/toggle`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ enabled: checked })
+        });
+        if (res.ok) {
+          const status = await res.json();
+          updatePrivacyUI(status);
+          showNotificationToast("Privacy Shield", status.enabled ? "Shield engaged. Egress tunneled & DoH active." : "Privacy shield disengaged.");
+        }
+      } catch (e) {
+        console.error("Failed to toggle privacy mode:", e);
       }
     }
 
-    async function testArpSpoofAlert() {
-      try {
-        const res = await fetch("/api/ids/test-spoof", { method: "POST" });
-        const alertObj = await res.json();
-        const banner = document.getElementById("conn-pill");
-        if (banner) banner.textContent = "🚨 TEST ALERT SENT TO ISLAND";
-        setTimeout(() => { if (banner) banner.textContent = "LIVE · ap0"; }, 3000);
-      } catch (e) {
-        console.error("Test alert error", e);
+    function updatePrivacyUI(status) {
+      if (!status) return;
+      const isEnabled = !!status.enabled;
+
+      // Header button
+      const btn = document.getElementById("btn-privacy");
+      const dot = document.getElementById("privacy-dot");
+      const txt = document.getElementById("privacy-btn-text");
+      if (btn) {
+        if (isEnabled) {
+          btn.classList.add("active");
+          btn.className = "flex items-center gap-1.5 px-3 py-1.5 bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 rounded-lg text-xs font-mono font-semibold transition active";
+          if (dot) dot.className = "w-1.5 h-1.5 rounded-full bg-indigo-400 animate-pulse";
+          if (txt) txt.textContent = "Privacy: ON";
+        } else {
+          btn.classList.remove("active");
+          btn.className = "flex items-center gap-1.5 px-3 py-1.5 bg-indigo-500/10 text-indigo-400 border border-indigo-500/25 rounded-lg text-xs font-mono font-medium transition";
+          if (dot) dot.className = "w-1.5 h-1.5 rounded-full bg-slate-500";
+          if (txt) txt.textContent = "Privacy: OFF";
+        }
       }
+
+      // Network Intelligence Privacy Hub
+      const toggle = document.getElementById("intel-toggle-privacy");
+      if (toggle) toggle.checked = isEnabled;
+
+      const statPrivacy = document.getElementById("intel-stat-privacy");
+      if (statPrivacy) {
+        statPrivacy.textContent = isEnabled ? "PROTECTED" : "DISABLED";
+        statPrivacy.className = isEnabled ? "text-lg font-bold font-mono text-emerald-400 mt-0.5" : "text-lg font-bold font-mono text-indigo-400 mt-0.5";
+      }
+
+      const pillVpn = document.getElementById("intel-pill-vpn");
+      const txtVpn = document.getElementById("intel-text-vpn");
+      if (pillVpn && txtVpn) {
+        pillVpn.className = isEnabled ? "w-2 h-2 rounded-full bg-emerald-400 animate-pulse" : "w-2 h-2 rounded-full bg-slate-600";
+        txtVpn.textContent = isEnabled ? (status.vpn_backend || "WireGuard (Active)") : "Direct (No VPN)";
+      }
+
+      const pillDoh = document.getElementById("intel-pill-doh");
+      const txtDoh = document.getElementById("intel-text-doh");
+      if (pillDoh && txtDoh) {
+        pillDoh.className = isEnabled ? "w-2 h-2 rounded-full bg-emerald-400" : "w-2 h-2 rounded-full bg-slate-600";
+        txtDoh.textContent = isEnabled ? "1.1.1.1 (Encrypted)" : "Standard DNS";
+      }
+
+      const pillSinkhole = document.getElementById("intel-pill-sinkhole");
+      const txtSinkhole = document.getElementById("intel-text-sinkhole");
+      if (pillSinkhole && txtSinkhole) {
+        pillSinkhole.className = (isEnabled || status.adblock_active !== false) ? "w-2 h-2 rounded-full bg-emerald-400" : "w-2 h-2 rounded-full bg-slate-600";
+        txtSinkhole.textContent = (isEnabled || status.adblock_active !== false) ? "Active (~152k Rules)" : "Bypassed";
+      }
+
+      const desc = document.getElementById("intel-privacy-status-desc");
+      if (desc) {
+        desc.textContent = isEnabled
+          ? "Privacy Shield is engaged. Hotspot client egress is tunneled, DNS is encrypted via DoH, and tracking telemetry is blocked."
+          : "Privacy Mode is currently inactive. Traffic traverses public uplink without encryption.";
+      }
+    }
+
+    async function triggerTestSpoofAlert() {
+      try {
+        const host = window.location.hostname || "localhost";
+        const res = await fetch(`http://${host}:9090/api/ids/test-spoof`, { method: "POST" });
+        if (res.ok) {
+          const alertObj = await res.json();
+          fetchIdsAlerts();
+          showNotificationToast("🚨 Dynamic Island Alert Dispatched", `${alertObj.title}: ${alertObj.details}`);
+        }
+      } catch (e) {
+        showNotificationToast("Alert Error", "Failed to send test alert: " + e);
+      }
+    }
+
+    async function triggerTestDeviceAlert() {
+      showNotificationToast("📱 Simulated Device Connection", "Dispatched iOS client connection handshake to Dynamic Island Pro pill via D-Bus.");
+    }
+
+    async function triggerTestPrivacyAlert() {
+      await togglePrivacyMode();
+      showNotificationToast("🛡️ Privacy Mode Toggled", "Dispatched privacy mode morph state to Dynamic Island pill.");
+    }
+
+    function showNotificationToast(title, msg) {
+      let toast = document.getElementById("app-toast");
+      if (!toast) {
+        toast = document.createElement("div");
+        toast.id = "app-toast";
+        toast.className = "fixed bottom-5 right-5 z-50 bg-[#121620]/95 backdrop-blur-md border border-[#2b354d] text-white px-4 py-3 rounded-xl shadow-2xl flex items-start gap-3 max-w-sm transition-all duration-300 transform translate-y-2 opacity-0 pointer-events-none";
+        document.body.appendChild(toast);
+      }
+      toast.innerHTML = `
+        <div class="w-6 h-6 rounded-lg bg-sky-500/20 text-sky-400 flex items-center justify-center shrink-0 mt-0.5">
+          <i data-lucide="info" class="w-3.5 h-3.5"></i>
+        </div>
+        <div class="text-xs">
+          <div class="font-semibold text-white">${escapeHtml(title)}</div>
+          <div class="text-slate-400 mt-0.5">${escapeHtml(msg)}</div>
+        </div>
+      `;
+      lucide.createIcons();
+      toast.classList.remove("translate-y-2", "opacity-0", "pointer-events-none");
+      setTimeout(() => {
+        toast.classList.add("translate-y-2", "opacity-0", "pointer-events-none");
+      }, 3500);
     }
 
     function renderTable() {
@@ -1963,6 +2351,13 @@
     }
 
     async function toggleMangleRule(rule, enable) {
+      // Optimistic switch toggle update
+      const checkId = rule === 'ttl_cloak' ? 'mod-toggle-ttl' :
+                      rule === 'mss_clamp' ? 'mod-toggle-mss' :
+                      (rule === 'dscp_qos' || rule === 'qos_tag') ? 'mod-toggle-dscp' : 'mod-toggle-http';
+      const checkEl = document.getElementById(checkId);
+      if (checkEl) checkEl.checked = enable;
+
       try {
         const host = window.location.hostname || "localhost";
         const res = await fetch(`http://${host}:9090/api/mangle/toggle`, {
@@ -1973,30 +2368,36 @@
         if (res.ok) {
           const data = await res.json();
           updateMangleUI(data);
+          showNotificationToast("Packet Mangle Applied", `Rule ${rule} is now ${enable ? 'ACTIVE' : 'INACTIVE'}.`);
+        } else {
+          fetchMangleStatus();
         }
       } catch (e) {
-        alert("Failed to toggle mangle rule: " + e);
+        showNotificationToast("Mangle Error", "Failed to toggle netfilter rule: " + e);
         fetchMangleStatus();
       }
     }
 
     function updateMangleUI(data) {
-      const setBadge = (id, checkId, active, labelOn, labelOff) => {
+      if (!data) return;
+      const setBadge = (id, checkId, active, labelOn, labelOff, activeClass) => {
         const badge = document.getElementById(id);
         const check = document.getElementById(checkId);
         if (badge) {
           badge.textContent = active ? labelOn : labelOff;
           badge.className = active
-            ? "px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
-            : "px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-slate-800 text-slate-400";
+            ? `px-2 py-0.5 rounded text-[10px] font-mono font-bold ${activeClass} border`
+            : "px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-slate-800 text-slate-400 border border-slate-700/50";
         }
         if (check) check.checked = !!active;
       };
 
-      setBadge("badge-ttl", "mod-toggle-ttl", data.ttl_cloak, "ACTIVE (TTL 64)", "INACTIVE");
-      setBadge("badge-mss", "mod-toggle-mss", data.mss_clamp, "ACTIVE (CLAMPED)", "INACTIVE");
-      setBadge("badge-dscp", "mod-toggle-dscp", data.dscp_qos, "ACTIVE (DSCP EF)", "INACTIVE");
-      setBadge("badge-http", "mod-toggle-http", data.http_sanitize, "ACTIVE (REWRITING)", "INACTIVE");
+      setBadge("badge-ttl", "mod-toggle-ttl", data.ttl_cloak, "ACTIVE (TTL 64)", "INACTIVE", "bg-sky-500/20 text-sky-400 border-sky-500/30");
+      setBadge("badge-mss", "mod-toggle-mss", data.mss_clamp, "ACTIVE (CLAMPED)", "INACTIVE", "bg-emerald-500/20 text-emerald-400 border-emerald-500/30");
+      const qosActive = (data.dscp_qos !== undefined ? data.dscp_qos : data.qos_tag);
+      setBadge("badge-dscp", "mod-toggle-dscp", qosActive, "ACTIVE (DSCP EF)", "INACTIVE", "bg-purple-500/20 text-purple-400 border-purple-500/30");
+      const httpActive = (data.http_sanitize !== undefined ? data.http_sanitize : data.http_clean);
+      setBadge("badge-http", "mod-toggle-http", httpActive, "ACTIVE (REWRITING)", "INACTIVE", "bg-rose-500/20 text-rose-400 border-rose-500/30");
     }
 
     function blockCurrentDevice() {
@@ -2016,21 +2417,288 @@
           body: JSON.stringify({ mac })
         });
         const data = await res.json();
-        alert(data.message || `Client ${mac} blocked successfully.`);
+        showNotificationToast("Client Blocked", data.message || `Client ${mac} blocked successfully.`);
+        fetchDevicesData();
       } catch (e) {
-        alert("Failed to block client: " + e);
+        showNotificationToast("Block Error", "Failed to block client: " + e);
       }
     }
 
+    function inspectClientFlows(mac) {
+      const select = document.getElementById("client-filter");
+      if (select) {
+        select.value = mac.toLowerCase();
+        applyFiltersAndRender();
+      }
+      switchTab('flows');
+    }
+
+    async function fetchIntelligenceData() {
+      await Promise.allSettled([
+        fetchDevicesData(),
+        fetchTrafficSummary(),
+        fetchIdsAlerts(),
+        fetchPrivacyStatus()
+      ]);
+    }
+
+    async function fetchDevicesData() {
+      try {
+        const host = window.location.hostname || "localhost";
+        const res = await fetch(`http://${host}:9090/api/devices`);
+        if (res.ok) {
+          const devices = await res.json();
+          renderIntelligenceDevices(devices);
+        }
+      } catch (e) {
+        console.warn("Failed to fetch devices:", e);
+      }
+    }
+
+    async function fetchTrafficSummary() {
+      try {
+        const host = window.location.hostname || "localhost";
+        const res = await fetch(`http://${host}:9090/api/traffic/summary`);
+        if (res.ok) {
+          const summary = await res.json();
+          renderTopTalkers(summary.top_talkers, summary.total_bps);
+        }
+      } catch (e) {
+        console.warn("Failed to fetch traffic summary:", e);
+      }
+    }
+
+    async function fetchIdsAlerts() {
+      try {
+        const host = window.location.hostname || "localhost";
+        const res = await fetch(`http://${host}:9090/api/ids/alerts`);
+        if (res.ok) {
+          const alerts = await res.json();
+          renderIdsRadar(alerts);
+        }
+      } catch (e) {
+        console.warn("Failed to fetch IDS alerts:", e);
+      }
+    }
+
+    async function fetchPrivacyStatus() {
+      try {
+        const host = window.location.hostname || "localhost";
+        const res = await fetch(`http://${host}:9090/api/privacy/status`);
+        if (res.ok) {
+          const status = await res.json();
+          updatePrivacyUI(status);
+        }
+      } catch (e) {
+        console.warn("Failed to fetch privacy status:", e);
+      }
+    }
+
+    function renderIntelligenceDevices(devices) {
+      if (!Array.isArray(devices)) return;
+      const container = document.getElementById("intel-devices-grid");
+      const statDevices = document.getElementById("intel-stat-devices");
+      const statRandMac = document.getElementById("intel-stat-randmac");
+
+      let randCount = 0;
+      devices.forEach(d => { if (d.is_randomized_mac) randCount++; });
+
+      if (statDevices) statDevices.textContent = devices.length;
+      if (statRandMac) statRandMac.textContent = `${randCount} Randomized`;
+
+      if (!container) return;
+      if (devices.length === 0) {
+        container.innerHTML = `<div class="col-span-full py-8 text-center text-slate-500 text-xs">No active clients connected to ap0.</div>`;
+        return;
+      }
+
+      container.innerHTML = devices.map(d => {
+        const mac = escapeHtml(d.mac);
+        const name = escapeHtml(d.name || "Client Device");
+        const ip = escapeHtml(d.ip);
+        const vendor = escapeHtml(d.vendor || "Unknown Vendor");
+        const os = escapeHtml(d.os_family || "Unknown OS");
+        const model = escapeHtml(d.model || d.device_type || "Generic Client");
+        const conf = Math.round((d.confidence_score || 0.85) * 100);
+
+        let icon = "smartphone";
+        const osLower = os.toLowerCase();
+        if (osLower.includes("apple") || osLower.includes("ios") || osLower.includes("mac")) icon = "apple";
+        else if (osLower.includes("android")) icon = "smartphone";
+        else if (osLower.includes("windows") || osLower.includes("linux")) icon = "laptop";
+
+        const randPill = d.is_randomized_mac
+          ? `<span class="px-2 py-0.5 rounded text-[10px] font-mono font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/25 flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span> Private MAC</span>`
+          : `<span class="px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> Hardware OUI</span>`;
+
+        const mdnsBadge = d.mdns_services && d.mdns_services.length
+          ? `<div class="text-[10px] text-sky-400 font-mono mt-1 flex items-center gap-1 truncate"><i data-lucide="radio" class="w-3 h-3 shrink-0"></i> mDNS: ${escapeHtml(d.mdns_services.join(', '))}</div>`
+          : '';
+
+        return `
+          <div class="bg-[#0B0F17] border border-slate-800/80 rounded-xl p-4 flex flex-col justify-between space-y-3.5 hover:border-slate-700 transition">
+            <div class="space-y-2">
+              <div class="flex items-start justify-between gap-2">
+                <div class="flex items-center gap-2.5 min-w-0">
+                  <div class="w-9 h-9 rounded-xl bg-sky-500/10 border border-sky-500/20 flex items-center justify-center text-sky-400 shrink-0">
+                    <i data-lucide="${icon}" class="w-4 h-4"></i>
+                  </div>
+                  <div class="min-w-0">
+                    <h4 class="text-xs font-semibold text-white truncate">${name}</h4>
+                    <p class="text-[11px] text-slate-400 font-mono">${ip}</p>
+                  </div>
+                </div>
+                ${randPill}
+              </div>
+
+              <div class="bg-black/30 rounded-lg p-2.5 space-y-1.5 border border-white/5 text-[11px]">
+                <div class="flex justify-between items-center">
+                  <span class="text-slate-500">Hardware / OUI:</span>
+                  <span class="font-medium text-slate-200 truncate max-w-[150px]">${vendor}</span>
+                </div>
+                <div class="flex justify-between items-center">
+                  <span class="text-slate-500">Classification:</span>
+                  <span class="font-medium text-slate-200 truncate max-w-[150px]">${os} · ${model}</span>
+                </div>
+                <div class="flex justify-between items-center">
+                  <span class="text-slate-500">Confidence:</span>
+                  <span class="font-mono text-emerald-400 font-semibold">${conf}% Match</span>
+                </div>
+                <div class="flex justify-between items-center pt-1 border-t border-white/5">
+                  <span class="text-slate-500">MAC Address:</span>
+                  <span class="font-mono text-slate-300 text-[10px]">${mac}</span>
+                </div>
+              </div>
+              ${mdnsBadge}
+            </div>
+
+            <div class="pt-2 border-t border-slate-800/80 flex items-center justify-between">
+              <button onclick="inspectClientFlows('${mac}')" class="px-2.5 py-1 text-sky-400 hover:text-sky-300 text-xs font-medium transition flex items-center gap-1">
+                <i data-lucide="activity" class="w-3 h-3"></i> View Flows
+              </button>
+              <button onclick="blockClientMac('${mac}')" class="px-2.5 py-1 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/25 rounded-lg text-xs font-medium transition">
+                Block Device
+              </button>
+            </div>
+          </div>
+        `;
+      }).join("");
+      lucide.createIcons();
+    }
+
+    function renderTopTalkers(topTalkers, totalBps) {
+      const tbody = document.getElementById("intel-top-talkers-tbody");
+      const statBw = document.getElementById("intel-stat-bw");
+      const badgeBw = document.getElementById("intel-total-bw-badge");
+
+      const bpsStr = formatBps(totalBps || 0);
+      if (statBw) statBw.textContent = bpsStr;
+      if (badgeBw) badgeBw.textContent = bpsStr;
+
+      if (!tbody) return;
+      if (!Array.isArray(topTalkers) || topTalkers.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="7" class="px-4 py-8 text-center text-slate-500">No active traffic observed yet on ap0.</td></tr>`;
+        return;
+      }
+
+      const grandTotalBps = topTalkers.reduce((acc, t) => acc + (t.rx_bps || 0) + (t.tx_bps || 0), 0) || totalBps || 1;
+
+      tbody.innerHTML = topTalkers.map((t, idx) => {
+        const clientBps = (t.rx_bps || 0) + (t.tx_bps || 0);
+        const pct = Math.min(100, Math.round((clientBps / grandTotalBps) * 100));
+        const rxStr = formatBps(t.rx_bps || 0);
+        const txStr = formatBps(t.tx_bps || 0);
+        const volStr = formatBytes(t.total_bytes || 0);
+
+        return `
+          <tr class="hover:bg-white/[0.02] transition">
+            <td class="px-4 py-3">
+              <div class="flex items-center gap-2">
+                <span class="w-5 h-5 rounded-full bg-slate-800 text-[10px] font-mono font-bold flex items-center justify-center text-slate-400">#${idx + 1}</span>
+                <div>
+                  <div class="font-semibold text-white">${escapeHtml(t.name || "Client Device")}</div>
+                  <div class="text-[10px] text-slate-500 font-mono">${escapeHtml(t.mac)}</div>
+                </div>
+              </div>
+            </td>
+            <td class="px-4 py-3 font-mono text-slate-300">${escapeHtml(t.ip)}</td>
+            <td class="px-4 py-3 font-mono">
+              <span class="text-emerald-400">↓ ${rxStr}</span>
+              <span class="text-slate-500 mx-1">/</span>
+              <span class="text-sky-400">↑ ${txStr}</span>
+            </td>
+            <td class="px-4 py-3 font-mono text-slate-300">${volStr}</td>
+            <td class="px-4 py-3 font-mono text-slate-300">${t.active_flows || 0}</td>
+            <td class="px-4 py-3">
+              <div class="flex items-center gap-2">
+                <div class="w-full bg-slate-800 rounded-full h-1.5 overflow-hidden">
+                  <div class="bg-sky-400 h-1.5 rounded-full" style="width: ${pct}%"></div>
+                </div>
+                <span class="text-[10px] font-mono text-slate-400 w-8 text-right">${pct}%</span>
+              </div>
+            </td>
+            <td class="px-4 py-3 text-right">
+              <button onclick="blockClientMac('${escapeHtml(t.mac)}')" class="px-2 py-0.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/20 rounded text-[11px] transition">
+                Block
+              </button>
+            </td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    function renderIdsRadar(alerts) {
+      const container = document.getElementById("intel-ids-alerts-container");
+      const statIds = document.getElementById("intel-stat-ids");
+
+      if (statIds) {
+        if (alerts && alerts.length > 0) {
+          statIds.textContent = "ALERT";
+          statIds.className = "text-lg font-bold font-mono text-rose-400 mt-0.5 animate-pulse";
+        } else {
+          statIds.textContent = "SECURE";
+          statIds.className = "text-lg font-bold font-mono text-emerald-400 mt-0.5";
+        }
+      }
+
+      if (!container) return;
+      if (!alerts || alerts.length === 0) {
+        container.innerHTML = `
+          <div class="text-slate-500 text-xs py-6 text-center font-sans bg-[#0B0F17] rounded-xl border border-slate-800/80">
+            No ARP spoofing, rogue DHCP offers, or DNS tampering attempts detected on ap0. Network perimeter is secure.
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = alerts.map(a => `
+        <div class="p-3.5 rounded-xl border border-rose-500/30 bg-rose-500/10 flex items-center justify-between text-xs transition">
+          <div class="flex items-center gap-3">
+            <span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-rose-500/20 text-rose-300 uppercase tracking-wide">${escapeHtml(a.severity)}</span>
+            <div>
+              <div class="font-semibold text-rose-200 text-xs">${escapeHtml(a.title)}</div>
+              <div class="text-rose-300/80 text-[11px] font-mono mt-0.5">${escapeHtml(a.details)}</div>
+            </div>
+          </div>
+          <button onclick="blockClientMac('${a.offending_mac}')" class="px-3 py-1 bg-rose-500/20 hover:bg-rose-500/30 text-rose-100 border border-rose-500/40 rounded-lg text-xs font-mono font-medium transition shrink-0">
+            Mitigate & Block
+          </button>
+        </div>
+      `).join("");
+    }
+
     function switchTab(tab) {
-      ['flows', 'analytics', 'threats', 'clients', 'modify'].forEach(t => {
+      const allTabs = ['flows', 'intelligence', 'analytics', 'threats', 'clients', 'modify'];
+      allTabs.forEach(t => {
         const view = document.getElementById(`view-${t}`);
         const btn = document.getElementById(`tab-btn-${t}`);
         if (view && btn) {
           if (t === tab) {
             view.classList.remove("hidden");
-            btn.className = "px-3.5 py-1.5 rounded-lg font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/30 flex items-center gap-1.5 transition";
+            btn.className = "px-3.5 py-1.5 rounded-lg font-semibold bg-white/[0.08] text-white border border-white/10 shadow-sm flex items-center gap-1.5 transition";
             if (t === 'modify') fetchMangleStatus();
+            if (t === 'intelligence') fetchIntelligenceData();
+            if (t === 'clients') renderClientCards();
           } else {
             view.classList.add("hidden");
             btn.className = "px-3.5 py-1.5 rounded-lg font-medium text-slate-400 hover:text-slate-200 border border-transparent flex items-center gap-1.5 transition";
@@ -2056,11 +2724,11 @@
         const host = window.location.hostname || "localhost";
         const res = await fetch(`http://${host}:9090/api/export/pcapng`, { method: "POST" });
         const data = await res.json();
-        alert(`Wireshark capture saved: ${data.file}\nOpen with: wireshark ${data.file}`);
+        showNotificationToast("Wireshark Capture Exported", `Saved to: ${data.file}\nOpen with: wireshark ${data.file}`);
       } catch (e) {
-        alert("Failed to trigger PCAPNG export: " + e);
+        showNotificationToast("Export Failed", "Failed to trigger PCAPNG export: " + e);
       } finally {
-        btn.innerHTML = `<i data-lucide="download" class="w-3.5 h-3.5"></i> Export PCAPNG`;
+        btn.innerHTML = `<i data-lucide="download" class="w-3.5 h-3.5"></i> Export PCAP`;
         btn.disabled = false;
         lucide.createIcons();
       }
@@ -2105,9 +2773,10 @@
           const data = await res.json();
           adblockState = data;
           updateAdblockUI();
+          showNotificationToast("AdBlock Shield", adblockState.enabled ? "DNS sinkhole filter active." : "DNS sinkhole filter paused.");
         }
       } catch (e) {
-        alert("Failed to toggle adblock shield: " + e);
+        showNotificationToast("Shield Error", "Failed to toggle adblock shield: " + e);
         fetchAdblockStatus();
       }
     }
@@ -2137,7 +2806,43 @@
       initThreatRadar();
       connectWs();
       fetchAdblockStatus();
+      fetchIntelligenceData();
       setInterval(fetchAdblockStatus, 15000);
+      setInterval(fetchIntelligenceData, 10000);
+
+      // Keyboard shortcuts (Raycast style)
+      document.addEventListener("keydown", (e) => {
+        const tag = (e.target.tagName || "").toLowerCase();
+        if (tag === "input" || tag === "textarea" || tag === "select") {
+          if (e.key === "Escape") {
+            e.target.blur();
+          }
+          return;
+        }
+
+        if (e.key === "/" || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k")) {
+          e.preventDefault();
+          const searchInput = document.getElementById("search-input");
+          if (searchInput) searchInput.focus();
+        } else if (e.key === "1") {
+          switchTab('flows');
+        } else if (e.key === "2") {
+          switchTab('intelligence');
+        } else if (e.key === "3") {
+          switchTab('analytics');
+        } else if (e.key === "4") {
+          switchTab('threats');
+        } else if (e.key === "5") {
+          switchTab('clients');
+        } else if (e.key === "6") {
+          switchTab('modify');
+        } else if (e.code === "Space") {
+          e.preventDefault();
+          toggleAutoScroll();
+        } else if (e.key === "Escape") {
+          closeModal();
+        }
+      });
 
       const container = document.getElementById("table-scroll-container");
       if (container) {

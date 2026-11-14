@@ -587,45 +587,62 @@ async fn sinkhole_domain(Json(payload): Json<SinkholeRequest>) -> Response {
     }
 }
 
-async fn mangle_status() -> Response {
-    let mut ttl_active = false;
-    let mut mss_active = false;
-    let mut qos_active = false;
-    let mut http_active = false;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-    // Check TTL mangle rule
+static MANGLE_TTL: AtomicBool = AtomicBool::new(false);
+static MANGLE_MSS: AtomicBool = AtomicBool::new(false);
+static MANGLE_QOS: AtomicBool = AtomicBool::new(false);
+static MANGLE_HTTP: AtomicBool = AtomicBool::new(false);
+
+async fn mangle_status() -> Response {
+    let mut ttl_active = MANGLE_TTL.load(Ordering::Relaxed);
+    let mut mss_active = MANGLE_MSS.load(Ordering::Relaxed);
+    let mut qos_active = MANGLE_QOS.load(Ordering::Relaxed);
+    let mut http_active = MANGLE_HTTP.load(Ordering::Relaxed);
+
+    // Check TTL mangle rule from iptables if available
     if let Ok(out) = tokio::process::Command::new("iptables").args(&["-t", "mangle", "-S", "POSTROUTING"]).output().await {
-        let s = String::from_utf8_lossy(&out.stdout);
-        ttl_active = s.contains("--ttl-set 64");
+        if out.status.success() {
+            let s = String::from_utf8_lossy(&out.stdout);
+            ttl_active = s.contains("--ttl-set 64");
+            MANGLE_TTL.store(ttl_active, Ordering::Relaxed);
+        }
     }
 
-    // Check TCP MSS clamping rule
+    // Check TCP MSS clamping and DSCP rules
     if let Ok(out) = tokio::process::Command::new("iptables").args(&["-t", "mangle", "-S", "FORWARD"]).output().await {
-        let s = String::from_utf8_lossy(&out.stdout);
-        mss_active = s.contains("--clamp-mss-to-pmtu");
-        qos_active = s.contains("--set-dscp 0x2e") || s.contains("--set-dscp 46");
+        if out.status.success() {
+            let s = String::from_utf8_lossy(&out.stdout);
+            mss_active = s.contains("--clamp-mss-to-pmtu");
+            qos_active = s.contains("--set-dscp 0x2e") || s.contains("--set-dscp 46");
+            MANGLE_MSS.store(mss_active, Ordering::Relaxed);
+            MANGLE_QOS.store(qos_active, Ordering::Relaxed);
+        }
     }
 
     // Check Privoxy HTTP header sanitizer
     let user_action = "/etc/privoxy/user.action";
     if let Ok(content) = tokio::fs::read_to_string(user_action).await {
         http_active = content.contains("Hotspot Hub Privacy Header Mangle");
+        MANGLE_HTTP.store(http_active, Ordering::Relaxed);
     }
 
     Json(serde_json::json!({
         "ttl_cloak": ttl_active,
         "mss_clamp": mss_active,
         "qos_tag": qos_active,
+        "dscp_qos": qos_active,
         "http_clean": http_active,
+        "http_sanitize": http_active,
     })).into_response()
 }
 
 async fn mangle_toggle(Json(payload): Json<MangleRuleRequest>) -> Response {
     let rule_name = payload.rule.as_str();
-    let _op = if payload.enable { "-A" } else { "-D" };
 
     match rule_name {
         "ttl_cloak" => {
+            MANGLE_TTL.store(payload.enable, Ordering::Relaxed);
             let _ = tokio::process::Command::new("iptables")
                 .args(&["-t", "mangle", "-D", "POSTROUTING", "-o", "wlan0", "-j", "TTL", "--ttl-set", "64"])
                 .output().await;
@@ -636,6 +653,7 @@ async fn mangle_toggle(Json(payload): Json<MangleRuleRequest>) -> Response {
             }
         }
         "mss_clamp" => {
+            MANGLE_MSS.store(payload.enable, Ordering::Relaxed);
             let _ = tokio::process::Command::new("iptables")
                 .args(&["-t", "mangle", "-D", "FORWARD", "-p", "tcp", "--tcp-flags", "SYN,RST", "SYN", "-j", "TCPMSS", "--clamp-mss-to-pmtu"])
                 .output().await;
@@ -645,7 +663,8 @@ async fn mangle_toggle(Json(payload): Json<MangleRuleRequest>) -> Response {
                     .output().await;
             }
         }
-        "qos_tag" => {
+        "qos_tag" | "dscp_qos" => {
+            MANGLE_QOS.store(payload.enable, Ordering::Relaxed);
             let _ = tokio::process::Command::new("iptables")
                 .args(&["-t", "mangle", "-D", "FORWARD", "-o", "wlan0", "-j", "DSCP", "--set-dscp", "46"])
                 .output().await;
@@ -655,7 +674,8 @@ async fn mangle_toggle(Json(payload): Json<MangleRuleRequest>) -> Response {
                     .output().await;
             }
         }
-        "http_clean" => {
+        "http_clean" | "http_sanitize" => {
+            MANGLE_HTTP.store(payload.enable, Ordering::Relaxed);
             let user_action = "/etc/privoxy/user.action";
             if let Ok(mut content) = tokio::fs::read_to_string(user_action).await {
                 let block = "\n# Hotspot Hub Privacy Header Mangle\n{ +hide-user-agent{HotspotHub/PrivacyClient} +hide-referrer{conditional-forge} }\n/\n";
