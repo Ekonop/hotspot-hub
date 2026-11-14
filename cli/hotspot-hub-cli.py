@@ -333,8 +333,10 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
     # 6. Firewall
     fw = report.get("firewall", {})
     fw_ok = not fw.get("blocking_table_detected", False)
+    docker_fwd_ok = fw.get("docker_forward_ok", True)
     print(f"\n6. Firewall & Packet Forwarding:")
     print(f"   Forwarding:   {tag(fw_ok)} {'CLEAN' if fw_ok else 'RESTRICTIVE DROP DETECTED'}")
+    print(f"   Docker Fwd:   {tag(docker_fwd_ok)} {'OK' if docker_fwd_ok else 'ap0 not accepted (clients no internet)'}")
 
     # 7. Apple Ecosystem & AirPlay
     apple = report.get("apple", {})

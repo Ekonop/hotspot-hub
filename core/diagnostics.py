@@ -225,8 +225,27 @@ def diagnose_system() -> dict[str, Any]:
     except Exception:
         pass
 
+    # Docker's ip filter table has FORWARD policy drop and only accepts
+    # docker-bridge traffic; hotspot (ap0) clients lose internet unless
+    # DOCKER-USER accepts forwarded ap0 traffic.
+    docker_forward_ok = True
+    try:
+        rc, fwd_out = priv(["nft", "list", "chain", "ip", "filter", "FORWARD"], timeout=2)
+        if rc == 0 and "policy drop" in fwd_out:
+            rc2, du_out = priv(["nft", "list", "chain", "ip", "filter", "DOCKER-USER"], timeout=2)
+            if rc2 == 0:
+                if 'iifname "ap0" accept' not in du_out and "iifname \"ap0\" accept" not in du_out:
+                    docker_forward_ok = False
+                    report["errors"].append(
+                        "Docker FORWARD policy is drop and DOCKER-USER has no accept rule for ap0: "
+                        "hotspot clients cannot reach the internet"
+                    )
+    except Exception:
+        pass
+
     report["firewall"] = {
         "blocking_table_detected": firewall_blocking,
+        "docker_forward_ok": docker_forward_ok,
     }
 
     # 7. Apple Ecosystem & AirPlay
@@ -279,6 +298,7 @@ def repair_hotspot(
         actions.append("Enforced VPN/WARP bypass at priority 30 (evaluated ahead of any tunnel rules)")
         actions.append("Verified kernel IPv4 packet forwarding (net.ipv4.ip_forward=1)")
         actions.append("Hotspot channel synchronized with Wi-Fi uplink")
+        actions.append("Restored Docker FORWARD accept rules for ap0 (hotspot client internet)")
     else:
         actions.append(f"Channel sync notice: {out}")
 

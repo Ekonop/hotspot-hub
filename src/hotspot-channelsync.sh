@@ -52,6 +52,24 @@ if command -v nft >/dev/null 2>&1; then
   fi
 fi
 
+# 0.3 Docker installs an `ip filter` table with FORWARD policy drop and only
+# accepts docker-bridge traffic; hotspot (ap0) forwarded traffic is dropped even
+# though NetworkManager's nm-shared-ap0 table accepts it. Re-add accept rules
+# in the DOCKER-USER chain (docker's extension point) on every run so hotspot
+# clients keep internet access. Idempotent.
+if command -v nft >/dev/null 2>&1; then
+  if nft list chain ip filter DOCKER-USER >/dev/null 2>&1; then
+    if ! nft list chain ip filter DOCKER-USER 2>/dev/null | grep -q 'iifname "ap0" accept'; then
+      nft add rule ip filter DOCKER-USER iifname "ap0" accept 2>/dev/null || true
+      log "restored FORWARD accept for ap0 (outbound client traffic)"
+    fi
+    if ! nft list chain ip filter DOCKER-USER 2>/dev/null | grep -q 'oifname "ap0" ct state'; then
+      nft add rule ip filter DOCKER-USER oifname "ap0" ct state established,related accept 2>/dev/null || true
+      log "restored FORWARD accept for ap0 (return traffic to clients)"
+    fi
+  fi
+fi
+
 # 1. ensure ap0 exists
 if ! iw dev "$AP_IF" info >/dev/null 2>&1; then
   PHY="$(ls /sys/class/ieee80211/ 2>/dev/null | head -1)"
