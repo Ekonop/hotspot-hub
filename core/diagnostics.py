@@ -248,9 +248,10 @@ def diagnose_system() -> dict[str, Any]:
         "docker_forward_ok": docker_forward_ok,
     }
 
-    # 7. Apple Ecosystem & AirPlay
+    # 7. Apple Ecosystem & AirPlay (pro/dev)
     avahi_active = "active" in run(["systemctl", "is-active", "avahi-daemon.service"])
     shairport_active = "active" in run(["systemctl", "--user", "is-active", "shairport-sync.service"])
+    nqptp_active = "active" in run(["systemctl", "is-active", "nqptp.service"])
     avahi_ip = ""
     if shutil.which("avahi-resolve-host-name"):
         hn = run(["hostname"]).strip()
@@ -266,11 +267,45 @@ def diagnose_system() -> dict[str, Any]:
             f"Avahi resolves {hn}.local to 127.0.0.1: iOS AirPlay devices will fail to reach audio bridge"
         )
 
+    # Pro/dev: gather Shairport version, port, sink, metadata pipe, client count
+    shairport_version = ""
+    if shutil.which("shairport-sync"):
+        vout = run(["shairport-sync", "--version"])
+        if vout:
+            shairport_version = vout.splitlines()[0].strip() if vout.splitlines() else vout.strip()
+    airplay_port = "5000"
+    metadata_pipe = Path("/tmp/shairport-sync-metadata")
+    metadata_pipe_active = metadata_pipe.exists()
+    # count recent AirPlay client connections from journal
+    clients = 0
+    try:
+        jout = run(["journalctl", "--user", "-u", "shairport-sync", "--since", "1 hour ago", "--no-pager"], timeout=5)
+        clients = len([l for l in jout.splitlines() if "New connection from" in l])
+    except Exception:
+        clients = 0
+    # current sink shairport is using (from config)
+    shairport_sink = ""
+    try:
+        conf_path = Path("/home/vansh/.config/shairport-sync.conf")
+        if conf_path.is_file():
+            for line in conf_path.read_text().splitlines():
+                if "sink" in line and "=" in line:
+                    shairport_sink = line.split("=", 1)[1].strip().strip(";").strip('"').strip()
+                    break
+    except Exception:
+        shairport_sink = ""
+
     report["apple"] = {
         "avahi_active": avahi_active,
         "shairport_active": shairport_active,
+        "nqptp_active": nqptp_active,
         "avahi_resolved_ip": avahi_ip,
         "loopback_poisoned": loopback_poisoned,
+        "shairport_version": shairport_version,
+        "airplay_port": airplay_port,
+        "metadata_pipe_active": metadata_pipe_active,
+        "clients_last_hour": clients,
+        "shairport_sink": shairport_sink,
     }
 
     if report["errors"]:

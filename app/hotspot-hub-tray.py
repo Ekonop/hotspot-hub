@@ -1567,9 +1567,9 @@ def main(page: ft.Page) -> None:
                 "Clean forwarding" if not fw.get("blocking_table_detected") else "Restrictive drop chain detected",
             ),
             status_row(
-                "Apple Bridge & AirPlay",
+                "Apple Bridge & AirPlay (pro/dev)",
                 apple.get("shairport_active", False) and not apple.get("loopback_poisoned", False),
-                f"AirPlay: {'Active' if apple.get('shairport_active') else 'Inactive'} · Avahi IP: {apple.get('avahi_resolved_ip') or 'None'}",
+                f"AirPlay: {'Active' if apple.get('shairport_active') else 'Inactive'} · NQPTP: {'On' if apple.get('nqptp_active') else 'Off'} · Avahi IP: {apple.get('avahi_resolved_ip') or 'None'} · Clients(1h): {apple.get('clients_last_hour', 0)}",
             ),
         ]
 

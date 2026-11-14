@@ -338,12 +338,18 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
     print(f"   Forwarding:   {tag(fw_ok)} {'CLEAN' if fw_ok else 'RESTRICTIVE DROP DETECTED'}")
     print(f"   Docker Fwd:   {tag(docker_fwd_ok)} {'OK' if docker_fwd_ok else 'ap0 not accepted (clients no internet)'}")
 
-    # 7. Apple Ecosystem & AirPlay
+    # 7. Apple Bridge & AirPlay (pro/dev)
     apple = report.get("apple", {})
-    print(f"\n7. Apple Bridge & AirPlay:")
+    print(f"\n7. Apple Bridge & AirPlay (pro/dev):")
     print(f"   AirPlay Svc:  {tag(apple.get('shairport_active', False))} {'ACTIVE' if apple.get('shairport_active') else 'INACTIVE'}")
+    print(f"   NQPTP Timer:  {tag(apple.get('nqptp_active', False))} {'ACTIVE' if apple.get('nqptp_active') else 'INACTIVE'}")
     print(f"   Avahi mDNS:   {tag(apple.get('avahi_active', False))} {'ACTIVE' if apple.get('avahi_active') else 'INACTIVE'}")
     print(f"   Resolved IP:  {warn_tag(not apple.get('loopback_poisoned', False))} {apple.get('avahi_resolved_ip') or 'None'}")
+    print(f"   Version:      {apple.get('shairport_version') or 'unknown'}")
+    print(f"   AirPlay Port: {apple.get('airplay_port', '5000')}")
+    print(f"   Output Sink:  {apple.get('shairport_sink') or 'default'}")
+    print(f"   Metadata Pipe:{' Active' if apple.get('metadata_pipe_active') else ' Inactive'} (/tmp/shairport-sync-metadata)")
+    print(f"   Clients(1h):  {apple.get('clients_last_hour', 0)}")
 
     print("\n" + "=" * 64)
     if report.get("healthy"):
