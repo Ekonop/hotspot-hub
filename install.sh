@@ -72,6 +72,8 @@ sudo install -Dm644 "$ROOT/src/hotspot-adblock-update.timer" /etc/systemd/system
 if [ -f "$ROOT/services/rustnet-hub/backend/target/release/rustnet-hub-backend" ]; then
   sudo install -Dm755 "$ROOT/services/rustnet-hub/backend/target/release/rustnet-hub-backend" /usr/bin/rustnet-hub
   sudo install -Dm644 "$ROOT/src/rustnet-hub.service" /etc/systemd/system/rustnet-hub.service
+  sudo systemctl daemon-reload
+  sudo systemctl restart rustnet-hub.service 2>/dev/null || true
 fi
 
 # Icons installation (scalable SVG + multi-resolution PNGs)
