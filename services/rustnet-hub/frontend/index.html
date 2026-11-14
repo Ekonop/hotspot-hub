@@ -61,6 +61,10 @@
 
     <!-- Action Buttons -->
     <div class="flex items-center gap-2.5">
+      <button onclick="togglePrivacyMode()" id="btn-privacy" class="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-500/10 hover:bg-indigo-500/15 text-indigo-400 border border-indigo-500/25 rounded-lg text-xs font-mono font-medium transition" title="Toggle 1-Click Privacy Mode (VPN + DoH + Tracker Shield)">
+        <span id="privacy-dot" class="w-1.5 h-1.5 rounded-full bg-slate-500"></span>
+        <span id="privacy-btn-text">Privacy: OFF</span>
+      </button>
       <button onclick="toggleAdblockShield()" id="btn-adblock" class="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-500/10 hover:bg-emerald-500/15 text-emerald-400 border border-emerald-500/25 rounded-lg text-xs font-mono font-medium transition" title="Toggle Hybrid DNS Sinkhole Shield">
         <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
         <span id="adblock-btn-text">Shield: ON</span>
@@ -461,6 +465,27 @@
               <span class="px-2 py-0.5 rounded text-[10px] font-mono bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">Active (0.98 conf)</span>
             </div>
           </div>
+        </div>
+      </div>
+
+      <!-- Network Intrusion Detection System (IDS) Console -->
+      <div class="bg-[#111827] border border-rose-900/40 rounded-xl p-5 space-y-4 shadow-sm">
+        <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-800">
+          <div class="flex items-center gap-3">
+            <h2 class="text-sm font-semibold text-white flex items-center gap-2">
+              <i data-lucide="shield-alert" class="w-4 h-4 text-rose-400"></i>
+              Network Intrusion Detection System (IDS) & Dynamic Island Alerts
+            </h2>
+            <span id="ids-status-badge" class="px-2 py-0.5 bg-emerald-500/15 text-emerald-400 rounded-full text-xs font-medium font-mono border border-emerald-500/20">Active · ARP / Rogue DHCP / DNS Hijack Watch</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <button onclick="testArpSpoofAlert()" class="px-3 py-1.5 bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 rounded-lg text-xs font-mono font-medium transition flex items-center gap-1.5" title="Dispatches simulated ARP attack to Dynamic Island Pro">
+              <i data-lucide="zap" class="w-3.5 h-3.5 text-rose-400"></i> Test ARP Spoof Alert (Island)
+            </button>
+          </div>
+        </div>
+        <div id="ids-alerts-container" class="space-y-2">
+          <div class="text-slate-500 text-xs py-4 text-center font-sans">No ARP spoofing, rogue DHCP, or DNS tampering detected on ap0. Network secure.</div>
         </div>
       </div>
 
@@ -1017,6 +1042,43 @@
             return (b.bandwidth_bps || 0) - (a.bandwidth_bps || 0) || (b._lastSeen || 0) - (a._lastSeen || 0);
           });
 
+          // Ingest device fingerprints if present
+          if (Array.isArray(data.devices)) {
+            for (const d of data.devices) {
+              const macKey = d.mac.toLowerCase();
+              if (!knownClients.has(macKey)) {
+                knownClients.set(macKey, {
+                  name: d.name,
+                  ip: d.ip,
+                  bytes: 0,
+                  flows: 0,
+                  connMap: new Map()
+                });
+              }
+              const c = knownClients.get(macKey);
+              c.vendor = d.vendor;
+              c.os_family = d.os_family;
+              c.device_type = d.device_type;
+              c.model = d.model;
+              c.is_randomized_mac = d.is_randomized_mac;
+              c.confidence_score = d.confidence_score;
+              if (d.name && d.name !== "Client Device" && !d.name.startsWith("Generic Vendor")) {
+                c.name = d.name;
+              }
+              updateClientDropdown(macKey, c.name, c.ip);
+            }
+          }
+
+          // Ingest security alerts if present
+          if (Array.isArray(data.security_alerts) && data.security_alerts.length > 0) {
+            renderIdsAlerts(data.security_alerts);
+          }
+
+          // Ingest privacy mode status
+          if (data.privacy_status) {
+            updatePrivacyUI(data.privacy_status);
+          }
+
           // Update client active flow counts
           for (const c of knownClients.values()) {
             c.flows = 0;
@@ -1528,20 +1590,45 @@
         return;
       }
       grid.innerHTML = Array.from(knownClients.entries()).map(([mac, info]) => {
+        const isRand = info.is_randomized_mac;
+        const vendor = info.vendor || "Generic Hardware";
+        const os = info.os_family || "Client Device";
+        const conf = info.confidence_score || 50;
+        const iconSvg = (info.device_type === "phone")
+          ? `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/></svg>`
+          : (info.device_type === "laptop")
+          ? `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 16V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9m16 0H4m16 0 1.28 2.55a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45L4 16"/></svg>`
+          : `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="m10 15 5-3-5-3v6z"/></svg>`;
+
         return `
-          <div class="bg-[#111827] border border-slate-800 rounded-xl p-5 space-y-4 shadow-sm">
+          <div class="bg-[#111827] border border-slate-800 rounded-xl p-5 space-y-4 shadow-sm hover:border-slate-700 transition">
             <div class="flex items-start justify-between">
               <div class="flex items-center gap-3">
                 <div class="w-10 h-10 rounded-xl bg-sky-500/10 border border-sky-500/20 flex items-center justify-center text-sky-400 font-bold">
-                  <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/></svg>
+                  ${iconSvg}
                 </div>
                 <div>
                   <h3 class="font-semibold text-sm text-white">${escapeHtml(info.name)}</h3>
-                  <div class="text-[11px] text-slate-400 font-mono">${info.ip}</div>
+                  <div class="flex items-center gap-1.5 mt-0.5">
+                    <span class="text-[11px] text-slate-400 font-mono">${info.ip}</span>
+                    <span class="text-slate-600">·</span>
+                    <span class="text-[10px] text-sky-400 font-medium">${escapeHtml(os)}</span>
+                  </div>
                 </div>
               </div>
               <span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
                 ACTIVE
+              </span>
+            </div>
+
+            <div class="flex flex-wrap gap-1.5">
+              <span class="px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-slate-800 text-slate-300 border border-slate-700">
+                ${escapeHtml(vendor)}
+              </span>
+              ${isRand ? `<span class="px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-amber-500/10 text-amber-300 border border-amber-500/20">Private MAC</span>`
+                       : `<span class="px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-emerald-500/10 text-emerald-300 border border-emerald-500/20">OUI Verified</span>`}
+              <span class="px-2 py-0.5 rounded text-[10px] font-mono text-slate-400 border border-slate-800/80">
+                ${conf}% confidence
               </span>
             </div>
 
@@ -1564,6 +1651,75 @@
           </div>
         `;
       }).join("");
+    }
+
+    function renderIdsAlerts(alerts) {
+      const container = document.getElementById("ids-alerts-container");
+      if (!container) return;
+      if (!alerts || alerts.length === 0) {
+        container.innerHTML = `<div class="text-slate-500 text-xs py-4 text-center font-sans">No ARP spoofing, rogue DHCP, or DNS tampering detected on ap0. Network secure.</div>`;
+        return;
+      }
+      container.innerHTML = alerts.map(a => `
+        <div class="p-3 rounded-lg border border-rose-500/30 bg-rose-500/10 flex items-center justify-between text-xs">
+          <div class="flex items-center gap-3">
+            <span class="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-rose-500/20 text-rose-300 uppercase">${escapeHtml(a.severity)}</span>
+            <div>
+              <div class="font-semibold text-rose-200">${escapeHtml(a.title)}</div>
+              <div class="text-rose-300/80 text-[11px] font-mono">${escapeHtml(a.details)}</div>
+            </div>
+          </div>
+          <button onclick="blockClientMac('${a.offending_mac}')" class="px-2.5 py-1 bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 border border-rose-500/40 rounded text-xs font-mono transition">
+            Block ${escapeHtml(a.offending_mac.substring(0, 8))}…
+          </button>
+        </div>
+      `).join("");
+    }
+
+    async function togglePrivacyMode() {
+      const btn = document.getElementById("btn-privacy");
+      const isCurrentlyOn = btn && btn.classList.contains("active");
+      try {
+        const res = await fetch("/api/privacy/toggle", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ enabled: !isCurrentlyOn })
+        });
+        const status = await res.json();
+        updatePrivacyUI(status);
+      } catch (e) {
+        console.error("Privacy toggle error", e);
+      }
+    }
+
+    function updatePrivacyUI(status) {
+      const btn = document.getElementById("btn-privacy");
+      const dot = document.getElementById("privacy-dot");
+      const txt = document.getElementById("privacy-btn-text");
+      if (!btn || !status) return;
+      if (status.enabled) {
+        btn.classList.add("active");
+        btn.className = "flex items-center gap-1.5 px-3 py-1.5 bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 rounded-lg text-xs font-mono font-semibold transition active";
+        if (dot) dot.className = "w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse";
+        if (txt) txt.textContent = "Privacy: ON";
+      } else {
+        btn.classList.remove("active");
+        btn.className = "flex items-center gap-1.5 px-3 py-1.5 bg-indigo-500/10 text-indigo-400 border border-indigo-500/25 rounded-lg text-xs font-mono font-medium transition";
+        if (dot) dot.className = "w-1.5 h-1.5 rounded-full bg-slate-500";
+        if (txt) txt.textContent = "Privacy: OFF";
+      }
+    }
+
+    async function testArpSpoofAlert() {
+      try {
+        const res = await fetch("/api/ids/test-spoof", { method: "POST" });
+        const alertObj = await res.json();
+        const banner = document.getElementById("conn-pill");
+        if (banner) banner.textContent = "🚨 TEST ALERT SENT TO ISLAND";
+        setTimeout(() => { if (banner) banner.textContent = "LIVE · ap0"; }, 3000);
+      } catch (e) {
+        console.error("Test alert error", e);
+      }
     }
 
     function renderTable() {

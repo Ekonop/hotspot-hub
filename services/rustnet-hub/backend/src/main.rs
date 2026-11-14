@@ -1,6 +1,10 @@
 mod classifier;
 mod conntrack;
 mod db;
+mod fingerprint;
+mod ids;
+mod nftables;
+mod privacy;
 
 use axum::{
     extract::{
@@ -14,7 +18,11 @@ use axum::{
 use classifier::{EnsembleCoordinator, ModelVote};
 use conntrack::AttributionEngine;
 use db::RollingDb;
-use std::{net::Ipv4Addr, net::SocketAddr, sync::Arc, time::Duration};
+use fingerprint::DeviceFingerprint;
+use ids::SecurityAlert;
+use nftables::{ClientBandwidth, FlowAccountingEngine, TrafficSummary};
+use privacy::{PrivacyEngine, PrivacyStatus};
+use std::{collections::HashMap, net::Ipv4Addr, net::SocketAddr, sync::Arc, time::Duration};
 use tokio::sync::{broadcast, Mutex};
 use tower_http::cors::CorsLayer;
 
@@ -46,6 +54,10 @@ pub struct FlowBatch {
     pub ads_restricted: u64,
     pub data_saved_bytes: u64,
     pub records: Vec<TrafficRecord>,
+    pub devices: Vec<DeviceFingerprint>,
+    pub top_talkers: Vec<ClientBandwidth>,
+    pub security_alerts: Vec<SecurityAlert>,
+    pub privacy_status: PrivacyStatus,
 }
 
 fn read_ap0_bytes() -> (u64, u64) {
@@ -69,10 +81,34 @@ pub struct BlockRequest {
     pub mac: String,
 }
 
+#[derive(Debug, serde::Deserialize)]
+pub struct SinkholeRequest {
+    pub domain: String,
+}
+
+#[derive(Debug, serde::Deserialize)]
+pub struct MangleRuleRequest {
+    pub rule: String,
+    pub enable: bool,
+}
+
+#[derive(Debug, serde::Deserialize)]
+pub struct FlowKillRequest {
+    pub client_ip: String,
+    pub target_ip: String,
+}
+
+#[derive(Debug, serde::Deserialize)]
+pub struct PrivacyToggleReq {
+    pub enabled: bool,
+}
+
 struct AppState {
     tx: broadcast::Sender<String>,
-    _engine: Arc<Mutex<AttributionEngine>>,
-    _db: Arc<RollingDb>,
+    engine: Arc<Mutex<AttributionEngine>>,
+    db: Arc<RollingDb>,
+    flow_accounting: Arc<Mutex<FlowAccountingEngine>>,
+    privacy: Arc<Mutex<PrivacyEngine>>,
 }
 
 #[tokio::main]
@@ -82,19 +118,28 @@ async fn main() {
     let db = Arc::new(
         RollingDb::new("/tmp/hotspot_traffic.db").expect("Failed to initialize SQLite rolling database"),
     );
+    let flow_accounting = Arc::new(Mutex::new(FlowAccountingEngine::new()));
+    let privacy = Arc::new(Mutex::new(PrivacyEngine::new()));
+
+    FlowAccountingEngine::ensure_nftables_accounting().await;
 
     let state = Arc::new(AppState {
         tx: tx.clone(),
-        _engine: engine.clone(),
-        _db: db.clone(),
+        engine: engine.clone(),
+        db: db.clone(),
+        flow_accounting: flow_accounting.clone(),
+        privacy: privacy.clone(),
     });
 
     // 1. Spawning RustNet supervisor in background
     let tx_clone = tx.clone();
     let engine_clone = engine.clone();
     let db_clone = db.clone();
+    let acct_clone = flow_accounting.clone();
+    let priv_clone = privacy.clone();
+
     tokio::spawn(async move {
-        run_rustnet_supervisor(tx_clone, engine_clone, db_clone).await;
+        run_rustnet_supervisor(tx_clone, engine_clone, db_clone, acct_clone, priv_clone).await;
     });
 
     // 2. Background database pruning task (every 5 minutes)
@@ -121,6 +166,13 @@ async fn main() {
         .route("/api/adblock/status", get(adblock_status))
         .route("/api/adblock/toggle", post(adblock_toggle))
         .route("/api/adblock/update", post(adblock_update))
+        // Network Intelligence endpoints
+        .route("/api/devices", get(get_devices))
+        .route("/api/traffic/summary", get(get_traffic_summary))
+        .route("/api/ids/alerts", get(get_ids_alerts))
+        .route("/api/ids/test-spoof", post(trigger_test_spoof))
+        .route("/api/privacy/status", get(get_privacy_status))
+        .route("/api/privacy/toggle", post(toggle_privacy))
         .route("/api/health", get(|| async { Json(serde_json::json!({"status": "ok", "service": "rustnet-hub"})) }))
         .layer(CorsLayer::permissive())
         .with_state(state);
@@ -152,6 +204,8 @@ async fn run_rustnet_supervisor(
     tx: broadcast::Sender<String>,
     engine: Arc<Mutex<AttributionEngine>>,
     db: Arc<RollingDb>,
+    flow_accounting: Arc<Mutex<FlowAccountingEngine>>,
+    privacy: Arc<Mutex<PrivacyEngine>>,
 ) {
     loop {
         println!("📡 Launching supervised RustNet daemon on interface ap0...");
@@ -189,6 +243,7 @@ async fn run_rustnet_supervisor(
                                 eng.refresh_leases();
 
                                 let mut batch_records = Vec::new();
+                                let mut client_ip_map: HashMap<Ipv4Addr, (String, String)> = HashMap::new();
 
                                 for conn in conns {
                                     let conn_id = conn.get("id").and_then(|i| i.as_str()).unwrap_or("").to_string();
@@ -210,7 +265,9 @@ async fn run_rustnet_supervisor(
                                     };
 
                                     let (mac, name) = if let Ok(ip) = client_ip_str.parse::<Ipv4Addr>() {
-                                        eng.lookup(&ip)
+                                        let res = eng.lookup(&ip);
+                                        client_ip_map.insert(ip, res.clone());
+                                        res
                                     } else {
                                         ("Unknown MAC".into(), "Client".into())
                                     };
@@ -262,7 +319,7 @@ async fn run_rustnet_supervisor(
                                         dst_str
                                     };
 
-                                    // Run the Team of Classifiers on this flow!
+                                    // Run the Team of Classifiers on this flow
                                     let ensemble = EnsembleCoordinator::classify(&domain, dst_port as u16, protocol, rate_bytes_sec);
 
                                     let now_str = chrono::Utc::now().to_rfc3339();
@@ -301,9 +358,19 @@ async fn run_rustnet_supervisor(
                                     );
 
                                     let dom_lower = record.domain.to_lowercase();
-                                    let is_ad = record.category == "Telemetry & Ads" || dom_lower.contains("doubleclick") || dom_lower.contains("googlesyndication") || dom_lower.contains("googleadservices") || dom_lower.contains("adservice") || dom_lower.contains("criteo") || dom_lower.contains("taboola");
+                                    let is_ad = record.category == "Telemetry & Ads"
+                                        || dom_lower.contains("doubleclick")
+                                        || dom_lower.contains("googlesyndication")
+                                        || dom_lower.contains("googleadservices")
+                                        || dom_lower.contains("adservice")
+                                        || dom_lower.contains("criteo")
+                                        || dom_lower.contains("taboola");
                                     if is_ad {
-                                        let is_video = dom_lower.contains("googlevideo") || dom_lower.contains("youtube") || dom_lower.contains("tiktok") || dom_lower.contains("unityads") || dom_lower.contains("applovin");
+                                        let is_video = dom_lower.contains("googlevideo")
+                                            || dom_lower.contains("youtube")
+                                            || dom_lower.contains("tiktok")
+                                            || dom_lower.contains("unityads")
+                                            || dom_lower.contains("applovin");
                                         db.record_ad_restriction(is_video);
                                     }
 
@@ -330,6 +397,15 @@ async fn run_rustnet_supervisor(
                                 let iface_tx_bps = (iface_tx_rate * 8.0) as u64;
                                 let (ads_restricted, data_saved_bytes) = db.get_adblock_stats();
 
+                                // Flow accounting & top talkers
+                                let mut acct = flow_accounting.lock().await;
+                                let traffic_sum = acct.collect_traffic_summary(&client_ip_map);
+
+                                // Fingerprinted devices & IDS alerts
+                                let devices = eng.get_fingerprints();
+                                let security_alerts = eng.ids.get_alerts();
+                                let privacy_status = privacy.lock().await.get_status();
+
                                 let batch = FlowBatch {
                                     timestamp: chrono::Utc::now().to_rfc3339(),
                                     iface_bps,
@@ -338,6 +414,10 @@ async fn run_rustnet_supervisor(
                                     ads_restricted,
                                     data_saved_bytes,
                                     records: batch_records,
+                                    devices,
+                                    top_talkers: traffic_sum.top_talkers,
+                                    security_alerts,
+                                    privacy_status,
                                 };
 
                                 if let Ok(json_str) = serde_json::to_string(&batch) {
@@ -357,6 +437,57 @@ async fn run_rustnet_supervisor(
     }
 }
 
+// ── Network Intelligence Handlers ────────────────────────────────────
+
+async fn get_devices(State(state): State<Arc<AppState>>) -> Json<Vec<DeviceFingerprint>> {
+    let eng = state.engine.lock().await;
+    Json(eng.get_fingerprints())
+}
+
+async fn get_traffic_summary(State(state): State<Arc<AppState>>) -> Json<TrafficSummary> {
+    let eng = state.engine.lock().await;
+    let mut client_ip_map: HashMap<Ipv4Addr, (String, String)> = HashMap::new();
+    for (ip, dev) in &eng.clients_by_ip {
+        client_ip_map.insert(*ip, (dev.mac.clone(), dev.hostname.clone()));
+    }
+    let mut acct = state.flow_accounting.lock().await;
+    Json(acct.collect_traffic_summary(&client_ip_map))
+}
+
+async fn get_ids_alerts(State(state): State<Arc<AppState>>) -> Json<Vec<SecurityAlert>> {
+    let eng = state.engine.lock().await;
+    Json(eng.ids.get_alerts())
+}
+
+async fn trigger_test_spoof(State(state): State<Arc<AppState>>) -> Json<SecurityAlert> {
+    let mut eng = state.engine.lock().await;
+    let alert = eng.ids.create_alert(
+        "arp_spoofing",
+        "critical",
+        "Gateway Impersonation (Simulated Test)",
+        "Rogue device b8:27:eb:11:22:33 is broadcasting gateway IP 10.42.0.1",
+        "b8:27:eb:11:22:33",
+        "10.42.0.1",
+    );
+    Json(alert)
+}
+
+async fn get_privacy_status(State(state): State<Arc<AppState>>) -> Json<PrivacyStatus> {
+    let priv_eng = state.privacy.lock().await;
+    Json(priv_eng.get_status())
+}
+
+async fn toggle_privacy(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<PrivacyToggleReq>,
+) -> Json<PrivacyStatus> {
+    let mut priv_eng = state.privacy.lock().await;
+    let res = priv_eng.toggle(payload.enabled).await;
+    Json(res)
+}
+
+// ── Existing Inspection & Block Handlers ──────────────────────────────
+
 /// Trigger an annotated PCAPNG capture via RustNet
 async fn export_pcapng() -> Response {
     let filename = format!("/tmp/hotspot-capture-{}.pcapng", chrono::Utc::now().timestamp());
@@ -370,121 +501,130 @@ async fn export_pcapng() -> Response {
             "5",
             "-i",
             "ap0",
+            "--headless",
         ])
         .output()
         .await;
 
+    if std::path::Path::new(&filename).exists() {
+        if let Ok(bytes) = tokio::fs::read(&filename).await {
+            let _ = tokio::fs::remove_file(&filename).await;
+            return (
+                [
+                    (axum::http::header::CONTENT_TYPE, "application/vnd.tcpdump.pcap"),
+                    (axum::http::header::CONTENT_DISPOSITION, "attachment; filename=\"hotspot_capture.pcapng\""),
+                ],
+                bytes,
+            ).into_response();
+        }
+    }
+
+    Json(serde_json::json!({"status": "error", "message": "Failed to capture PCAPNG"})).into_response()
+}
+
+/// Block a malicious or offending client MAC address
+async fn block_client(Json(payload): Json<BlockRequest>) -> Response {
+    let mac = payload.mac.trim().to_lowercase();
+    if mac.is_empty() || mac.len() != 17 {
+        return Json(serde_json::json!({"status": "error", "message": "Invalid MAC address"})).into_response();
+    }
+
+    println!("🚨 Initiating Emergency Client Block for: {}", mac);
+
+    // 1. Kick device off the access point immediately
+    let _ = tokio::process::Command::new("sudo")
+        .args(["-n", "iw", "dev", "ap0", "station", "del", &mac])
+        .output()
+        .await;
+
+    // 2. Persist to Hotspot Hub blocked MACs
+    let config_dir = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| "/home/vansh".into()))
+        .join(".config/hotspot-hub");
+    let blocked_path = config_dir.join("blocked_macs.json");
+
+    let mut list: Vec<String> = if let Ok(data) = tokio::fs::read_to_string(&blocked_path).await {
+        serde_json::from_str(&data).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+
+    if !list.contains(&mac) {
+        list.push(mac.clone());
+        let _ = tokio::fs::create_dir_all(&config_dir).await;
+        if let Ok(serialized) = serde_json::to_string_pretty(&list) {
+            let _ = tokio::fs::write(&blocked_path, serialized).await;
+        }
+    }
+
     Json(serde_json::json!({
-        "status": "ready",
-        "file": filename,
-        "message": "Wireshark PCAPNG capture generated with metadata"
+        "status": "success",
+        "message": format!("Client {} kicked and permanently blocked.", mac)
     })).into_response()
 }
 
-/// Instant MAC address blocking endpoint
-async fn block_client(Json(req): Json<BlockRequest>) -> Response {
-    let mac = req.mac.trim().to_lowercase();
-    if mac.len() >= 17 {
-        // 1. Kick client immediately via iw
-        let _ = tokio::process::Command::new("sudo")
-            .args(["-n", "iw", "dev", "ap0", "station", "del", &mac])
-            .output()
-            .await;
-
-        // 2. Append to blocked_macs.txt in user config
-        if let Ok(home) = std::env::var("HOME") {
-            let path = format!("{}/.config/hotspot-hub/blocked_macs.txt", home);
-            use std::io::Write;
-            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
-                let _ = writeln!(f, "{}", mac);
-            }
-        }
-
-        Json(serde_json::json!({"status": "ok", "message": format!("Blocked and kicked {}", mac)})).into_response()
-    } else {
-        Json(serde_json::json!({"status": "error", "message": "Invalid MAC address"})).into_response()
-    }
-}
-
-#[derive(Debug, serde::Deserialize)]
-pub struct SinkholeRequest {
-    pub domain: String,
-}
-
+/// Sinkhole a malicious C2 / tracking domain via dnsmasq
 async fn sinkhole_domain(Json(payload): Json<SinkholeRequest>) -> Response {
-    let domain = payload.domain.trim();
-    if domain.is_empty() || domain.contains('/') || domain.contains(' ') {
-        return Json(serde_json::json!({"status": "error", "message": "Invalid domain name"})).into_response();
+    let domain = payload.domain.trim().to_lowercase();
+    if domain.is_empty() {
+        return Json(serde_json::json!({"status": "error", "message": "Invalid domain"})).into_response();
     }
-    let output = tokio::process::Command::new("/usr/local/bin/hotspot-adblock.sh")
-        .arg("add")
-        .arg(domain)
+
+    println!("🛡️ Adding domain to dnsmasq sinkhole: {}", domain);
+    let output = tokio::process::Command::new("sudo")
+        .args(["-n", "/usr/local/bin/hotspot-adblock.sh", "add", &domain])
         .output()
         .await;
+
     match output {
-        Ok(out) if out.status.success() => {
-            Json(serde_json::json!({
-                "status": "success",
-                "message": format!("Domain '{}' sinkholed and blocked across hotspot clients", domain)
-            })).into_response()
-        }
+        Ok(out) if out.status.success() => Json(serde_json::json!({
+            "status": "success",
+            "message": format!("Domain {} sinkholed via dnsmasq.", domain)
+        })).into_response(),
         _ => Json(serde_json::json!({
             "status": "error",
-            "message": format!("Failed to sinkhole domain '{}'", domain)
+            "message": "Failed to sinkhole domain."
         })).into_response(),
     }
 }
 
-#[derive(Debug, serde::Serialize)]
-pub struct MangleStatus {
-    pub ttl_cloak: bool,
-    pub mss_clamp: bool,
-    pub dscp_qos: bool,
-    pub http_sanitize: bool,
-}
-
-#[derive(Debug, serde::Deserialize)]
-pub struct MangleToggleRequest {
-    pub rule: String,
-    pub enable: bool,
-}
-
-#[derive(Debug, serde::Deserialize)]
-pub struct FlowKillRequest {
-    pub client_ip: String,
-    pub target_ip: String,
-}
-
-async fn check_iptables_rule(args: &[&str]) -> bool {
-    let out = tokio::process::Command::new("iptables")
-        .args(args)
-        .output()
-        .await;
-    match out {
-        Ok(o) => o.status.success(),
-        Err(_) => false,
-    }
-}
-
 async fn mangle_status() -> Response {
-    let ttl_cloak = check_iptables_rule(&["-t", "mangle", "-C", "POSTROUTING", "-o", "wlan0", "-j", "TTL", "--ttl-set", "64"]).await;
-    let mss_clamp = check_iptables_rule(&["-t", "mangle", "-C", "FORWARD", "-p", "tcp", "--tcp-flags", "SYN,RST", "SYN", "-j", "TCPMSS", "--clamp-mss-to-pmtu"]).await;
-    let dscp_qos = check_iptables_rule(&["-t", "mangle", "-C", "PREROUTING", "-i", "ap0", "-p", "udp", "--dport", "10000:65535", "-j", "DSCP", "--set-dscp-class", "EF"]).await;
-    let http_sanitize = tokio::fs::read_to_string("/etc/privoxy/user.action")
-        .await
-        .map(|s| s.contains("hide-user-agent") && !s.contains("# +hide-user-agent"))
-        .unwrap_or(false);
+    let mut ttl_active = false;
+    let mut mss_active = false;
+    let mut qos_active = false;
+    let mut http_active = false;
 
-    Json(MangleStatus {
-        ttl_cloak,
-        mss_clamp,
-        dscp_qos,
-        http_sanitize,
-    }).into_response()
+    // Check TTL mangle rule
+    if let Ok(out) = tokio::process::Command::new("iptables").args(&["-t", "mangle", "-S", "POSTROUTING"]).output().await {
+        let s = String::from_utf8_lossy(&out.stdout);
+        ttl_active = s.contains("--ttl-set 64");
+    }
+
+    // Check TCP MSS clamping rule
+    if let Ok(out) = tokio::process::Command::new("iptables").args(&["-t", "mangle", "-S", "FORWARD"]).output().await {
+        let s = String::from_utf8_lossy(&out.stdout);
+        mss_active = s.contains("--clamp-mss-to-pmtu");
+        qos_active = s.contains("--set-dscp 0x2e") || s.contains("--set-dscp 46");
+    }
+
+    // Check Privoxy HTTP header sanitizer
+    let user_action = "/etc/privoxy/user.action";
+    if let Ok(content) = tokio::fs::read_to_string(user_action).await {
+        http_active = content.contains("Hotspot Hub Privacy Header Mangle");
+    }
+
+    Json(serde_json::json!({
+        "ttl_cloak": ttl_active,
+        "mss_clamp": mss_active,
+        "qos_tag": qos_active,
+        "http_clean": http_active,
+    })).into_response()
 }
 
-async fn mangle_toggle(Json(payload): Json<MangleToggleRequest>) -> Response {
-    match payload.rule.as_str() {
+async fn mangle_toggle(Json(payload): Json<MangleRuleRequest>) -> Response {
+    let rule_name = payload.rule.as_str();
+    let _op = if payload.enable { "-A" } else { "-D" };
+
+    match rule_name {
         "ttl_cloak" => {
             let _ = tokio::process::Command::new("iptables")
                 .args(&["-t", "mangle", "-D", "POSTROUTING", "-o", "wlan0", "-j", "TTL", "--ttl-set", "64"])
@@ -505,20 +645,20 @@ async fn mangle_toggle(Json(payload): Json<MangleToggleRequest>) -> Response {
                     .output().await;
             }
         }
-        "dscp_qos" => {
+        "qos_tag" => {
             let _ = tokio::process::Command::new("iptables")
-                .args(&["-t", "mangle", "-D", "PREROUTING", "-i", "ap0", "-p", "udp", "--dport", "10000:65535", "-j", "DSCP", "--set-dscp-class", "EF"])
+                .args(&["-t", "mangle", "-D", "FORWARD", "-o", "wlan0", "-j", "DSCP", "--set-dscp", "46"])
                 .output().await;
             if payload.enable {
                 let _ = tokio::process::Command::new("iptables")
-                    .args(&["-t", "mangle", "-A", "PREROUTING", "-i", "ap0", "-p", "udp", "--dport", "10000:65535", "-j", "DSCP", "--set-dscp-class", "EF"])
+                    .args(&["-t", "mangle", "-A", "FORWARD", "-o", "wlan0", "-j", "DSCP", "--set-dscp", "46"])
                     .output().await;
             }
         }
-        "http_sanitize" => {
+        "http_clean" => {
             let user_action = "/etc/privoxy/user.action";
             if let Ok(mut content) = tokio::fs::read_to_string(user_action).await {
-                let block = "\n# Hotspot Hub Privacy Header Mangle\n{ +hide-user-agent{HotspotHub/Shield} +hide-referrer{forge} }\n/\n";
+                let block = "\n# Hotspot Hub Privacy Header Mangle\n{ +hide-user-agent{HotspotHub/PrivacyClient} +hide-referrer{conditional-forge} }\n/\n";
                 if payload.enable {
                     if !content.contains("Hotspot Hub Privacy Header Mangle") {
                         content.push_str(block);
@@ -595,7 +735,7 @@ async fn adblock_status(State(state): State<Arc<AppState>>) -> Response {
         .arg("status")
         .output()
         .await;
-    let (ads_restricted, data_saved_bytes) = state._db.get_adblock_stats();
+    let (ads_restricted, data_saved_bytes) = state.db.get_adblock_stats();
     match output {
         Ok(out) => {
             let s = String::from_utf8_lossy(&out.stdout).to_string();

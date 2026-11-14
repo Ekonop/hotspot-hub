@@ -1413,3 +1413,112 @@ def remove_custom_adblock_domain(domain: str) -> bool:
     except Exception:
         return False
 
+
+def is_randomized_mac(mac: str) -> bool:
+    """Return True if the MAC has the locally-administered address bit set (RFC 7042)."""
+    clean = mac.replace(":", "").replace("-", "")
+    if len(clean) >= 2:
+        try:
+            return (int(clean[:2], 16) & 0x02) != 0
+        except ValueError:
+            pass
+    return False
+
+
+def send_dynamic_island_alert(threat_type: str, title: str, details: str, severity: str = "critical", mac: str = "") -> bool:
+    """Dispatch an intrusion/security alert to Dynamic Island Pro via D-Bus."""
+    try:
+        cmd = [
+            "busctl", "--user", "call",
+            "io.github.alnyz.DynamicIslandPro", "/Island",
+            "io.github.alnyz.DynamicIslandPro", "postSecurityAlert",
+            "sssss", threat_type, title, details, severity, mac
+        ]
+        res = subprocess.run(cmd, capture_output=True, timeout=2)
+        return res.returncode == 0
+    except Exception as e:
+        logger.debug("Failed to dispatch alert to Dynamic Island Pro: %s", e)
+        return False
+
+
+def send_dynamic_island_device(mac: str, name: str, vendor: str, ip: str, connected: bool = True) -> bool:
+    """Dispatch a client connect/disconnect event to Dynamic Island Pro."""
+    try:
+        cmd = [
+            "busctl", "--user", "call",
+            "io.github.alnyz.DynamicIslandPro", "/Island",
+            "io.github.alnyz.DynamicIslandPro", "postDeviceAlert",
+            "ssssb", mac, name, vendor, ip, "true" if connected else "false"
+        ]
+        res = subprocess.run(cmd, capture_output=True, timeout=2)
+        return res.returncode == 0
+    except Exception as e:
+        logger.debug("Failed to dispatch device alert to Dynamic Island Pro: %s", e)
+        return False
+
+
+def send_dynamic_island_privacy(enabled: bool, mode: str = "VPN + DoH + Shield") -> bool:
+    """Dispatch privacy mode status change to Dynamic Island Pro."""
+    try:
+        cmd = [
+            "busctl", "--user", "call",
+            "io.github.alnyz.DynamicIslandPro", "/Island",
+            "io.github.alnyz.DynamicIslandPro", "postPrivacyAlert",
+            "bs", "true" if enabled else "false", mode
+        ]
+        res = subprocess.run(cmd, capture_output=True, timeout=2)
+        return res.returncode == 0
+    except Exception as e:
+        logger.debug("Failed to dispatch privacy alert to Dynamic Island Pro: %s", e)
+        return False
+
+
+def privacy_mode_status() -> dict[str, Any]:
+    """Get status of Privacy Mode (VPN + DoH + Tracker Shield)."""
+    try:
+        import urllib.request
+        with urllib.request.urlopen("http://127.0.0.1:9090/api/privacy/status", timeout=1.0) as resp:
+            if resp.status == 200:
+                return json.loads(resp.read().decode())
+    except Exception:
+        pass
+
+    ad_st = adblock_status()
+    cfg = load_app_config()
+    is_priv = cfg.get("privacy_mode_enabled", False)
+    warp_up = warp_status().lower() == "connected"
+    return {
+        "enabled": is_priv,
+        "vpn_active": warp_up,
+        "vpn_type": "Cloudflare WARP" if warp_up else "None",
+        "doh_active": is_priv,
+        "doh_upstream": "https://1.1.1.1/dns-query",
+        "tracker_blocking_active": ad_st.get("enabled", False),
+        "blocked_domains_count": ad_st.get("rules_count", 0),
+    }
+
+
+def toggle_privacy_mode(enable: bool) -> tuple[bool, str]:
+    """Toggle full Privacy Mode (VPN + DoH + Tracker Blocking)."""
+    try:
+        import urllib.request
+        req = urllib.request.Request(
+            "http://127.0.0.1:9090/api/privacy/toggle",
+            data=json.dumps({"enabled": enable}).encode("utf-8"),
+            headers={"Content-Type": "application/json"}
+        )
+        with urllib.request.urlopen(req, timeout=3.0) as resp:
+            if resp.status == 200:
+                send_dynamic_island_privacy(enable, "WARP + DoH + Tracker Shield" if enable else "Standard Direct")
+                return True, f"Privacy Mode {'enabled' if enable else 'disabled'}."
+    except Exception:
+        pass
+
+    toggle_adblock(enable)
+    cfg = load_app_config()
+    cfg["privacy_mode_enabled"] = enable
+    save_app_config(cfg)
+    send_dynamic_island_privacy(enable, "WARP + DoH + Tracker Shield" if enable else "Standard Direct")
+    return True, f"Privacy Mode {'enabled' if enable else 'disabled'}."
+
+

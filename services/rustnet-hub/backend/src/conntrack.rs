@@ -1,3 +1,5 @@
+use crate::fingerprint::{DeviceFingerprint, FingerprintEngine};
+use crate::ids::IntrusionDetectionEngine;
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{BufRead, BufReader};
@@ -8,6 +10,7 @@ pub struct ClientDevice {
     pub ip: Ipv4Addr,
     pub mac: String,
     pub hostname: String,
+    pub fingerprint: Option<DeviceFingerprint>,
 }
 
 #[allow(dead_code)]
@@ -26,6 +29,8 @@ pub struct NatFlow {
 pub struct AttributionEngine {
     pub clients_by_ip: HashMap<Ipv4Addr, ClientDevice>,
     pub custom_names: HashMap<String, String>,
+    pub fingerprinter: FingerprintEngine,
+    pub ids: IntrusionDetectionEngine,
 }
 
 impl AttributionEngine {
@@ -33,6 +38,8 @@ impl AttributionEngine {
         let mut engine = Self {
             clients_by_ip: HashMap::new(),
             custom_names: HashMap::new(),
+            fingerprinter: FingerprintEngine::new(),
+            ids: IntrusionDetectionEngine::new(),
         };
         engine.refresh_custom_names();
         engine.refresh_leases();
@@ -70,7 +77,7 @@ impl AttributionEngine {
         }
     }
 
-    /// Read active ARP table entries on ap0 interface
+    /// Read active ARP table entries on ap0 interface and run IDS checks
     pub fn refresh_arp(&mut self) {
         if let Ok(file) = File::open("/proc/net/arp") {
             let reader = BufReader::new(file);
@@ -82,18 +89,41 @@ impl AttributionEngine {
                     let device = parts[5];
                     if device == "ap0" && mac != "00:00:00:00:00:00" {
                         if let Ok(ip) = ip_str.parse::<Ipv4Addr>() {
-                            let hostname = self.custom_names.get(&mac).cloned().unwrap_or_else(|| "Client Device".into());
+                            // Run IDS check on ARP entry
+                            self.ids.inspect_arp_entry(ip, &mac);
+
+                            let custom = self.custom_names.get(&mac).cloned();
+                            let hostname = custom.clone().unwrap_or_else(|| "Client Device".into());
+
+                            let fp = self.fingerprinter.fingerprint(
+                                &mac,
+                                ip_str,
+                                &hostname,
+                                custom.as_deref(),
+                                None,
+                                None,
+                            );
+
                             match self.clients_by_ip.get_mut(&ip) {
                                 Some(existing) => {
                                     existing.mac = mac.clone();
-                                    if let Some(custom) = self.custom_names.get(&mac) {
-                                        existing.hostname = custom.clone();
+                                    existing.fingerprint = Some(fp);
+                                    if let Some(c) = custom {
+                                        existing.hostname = c;
                                     } else if existing.hostname == "Client Device" && hostname != "Client Device" {
                                         existing.hostname = hostname;
                                     }
                                 }
                                 None => {
-                                    self.clients_by_ip.insert(ip, ClientDevice { ip, mac, hostname });
+                                    self.clients_by_ip.insert(
+                                        ip,
+                                        ClientDevice {
+                                            ip,
+                                            mac,
+                                            hostname,
+                                            fingerprint: Some(fp),
+                                        },
+                                    );
                                 }
                             }
                         }
@@ -103,7 +133,7 @@ impl AttributionEngine {
         }
     }
 
-    /// Read active DHCP leases from NetworkManager / dnsmasq and correlate with custom names
+    /// Read active DHCP leases from NetworkManager / dnsmasq and correlate with fingerprinting
     pub fn refresh_leases(&mut self) {
         self.refresh_custom_names();
         self.refresh_arp();
@@ -121,14 +151,39 @@ impl AttributionEngine {
                     if parts.len() >= 4 {
                         let mac = parts[1].to_lowercase();
                         if let Ok(ip) = parts[2].parse::<Ipv4Addr>() {
-                            let hostname = if let Some(custom) = self.custom_names.get(&mac) {
-                                custom.clone()
-                            } else if parts[3] != "*" && !parts[3].is_empty() {
+                            let custom = self.custom_names.get(&mac).cloned();
+                            let raw_hostname = if parts[3] != "*" && !parts[3].is_empty() {
                                 parts[3].to_string()
                             } else {
                                 "Client Device".into()
                             };
-                            self.clients_by_ip.insert(ip, ClientDevice { ip, mac, hostname });
+
+                            let fp = self.fingerprinter.fingerprint(
+                                &mac,
+                                &ip.to_string(),
+                                &raw_hostname,
+                                custom.as_deref(),
+                                None,
+                                None,
+                            );
+
+                            let hostname = if let Some(c) = custom {
+                                c
+                            } else if raw_hostname != "Client Device" {
+                                raw_hostname
+                            } else {
+                                fp.name.clone()
+                            };
+
+                            self.clients_by_ip.insert(
+                                ip,
+                                ClientDevice {
+                                    ip,
+                                    mac,
+                                    hostname,
+                                    fingerprint: Some(fp),
+                                },
+                            );
                         }
                     }
                 }
@@ -145,6 +200,8 @@ impl AttributionEngine {
                     custom.clone()
                 } else if !dev.hostname.is_empty() && dev.hostname != "Client Device" {
                     dev.hostname.clone()
+                } else if let Some(ref fp) = dev.fingerprint {
+                    fp.name.clone()
                 } else {
                     "Client Device".into()
                 };
@@ -154,64 +211,7 @@ impl AttributionEngine {
         }
     }
 
-    /// Parse /proc/net/nf_conntrack to attribute NAT flows to hotspot clients
-    #[allow(dead_code)]
-    pub fn parse_conntrack(&self) -> Vec<NatFlow> {
-        let mut flows = Vec::new();
-        let file = match File::open("/proc/net/nf_conntrack") {
-            Ok(f) => f,
-            Err(_) => return flows,
-        };
-
-        let reader = BufReader::new(file);
-        for line in reader.lines().flatten() {
-            // Hotspot subnet filter: 10.42.0.0/24
-            if !line.contains("src=10.42.0.") {
-                continue;
-            }
-
-            let mut client_ip = None;
-            let mut client_port = None;
-            let mut dst_ip = None;
-            let mut dst_port = None;
-            let mut protocol = "TCP".to_string();
-            let mut bytes = 0u64;
-
-            if line.contains("udp") {
-                protocol = "UDP".to_string();
-            }
-
-            for token in line.split_whitespace() {
-                if token.starts_with("src=") && client_ip.is_none() {
-                    client_ip = token.strip_prefix("src=").and_then(|s| s.parse::<Ipv4Addr>().ok());
-                } else if token.starts_with("sport=") && client_port.is_none() {
-                    client_port = token.strip_prefix("sport=").and_then(|s| s.parse::<u16>().ok());
-                } else if token.starts_with("dst=") && dst_ip.is_none() {
-                    dst_ip = token.strip_prefix("dst=").and_then(|s| s.parse::<Ipv4Addr>().ok());
-                } else if token.starts_with("dport=") && dst_port.is_none() {
-                    dst_port = token.strip_prefix("dport=").and_then(|s| s.parse::<u16>().ok());
-                } else if token.starts_with("bytes=") {
-                    bytes += token.strip_prefix("bytes=").and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
-                }
-            }
-
-            if let (Some(c_ip), Some(c_port), Some(d_ip), Some(d_port)) =
-                (client_ip, client_port, dst_ip, dst_port)
-            {
-                let (mac, name) = self.lookup(&c_ip);
-
-                flows.push(NatFlow {
-                    client_ip: c_ip,
-                    client_mac: mac,
-                    client_name: name,
-                    client_port: c_port,
-                    dst_ip: d_ip,
-                    dst_port: d_port,
-                    protocol,
-                    bytes,
-                });
-            }
-        }
-        flows
+    pub fn get_fingerprints(&self) -> Vec<DeviceFingerprint> {
+        self.fingerprinter.get_all()
     }
 }
