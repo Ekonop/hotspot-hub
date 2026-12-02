@@ -239,10 +239,10 @@ def start(mode: str) -> tuple[bool, str]:
     """Start WARP or the SNI bypass.  Returns (ok, message)."""
     mode = mode if mode in ("warp", "bypass") else "warp"
     _invalidate()
-    # Switching WARP -> bypass leaves client routing behind otherwise.
-    remove_routing()
     if not available():
         return False, "splitwire-cli not installed (run Splitwire's linux/install.sh)"
+    # Switching WARP -> bypass leaves client routing behind otherwise.
+    remove_routing()
     if mode == "bypass":
         # Clients reach ciadpi/PAC through the hotspot gateway only.  Splitwire
         # rejects wildcard or public bind addresses.

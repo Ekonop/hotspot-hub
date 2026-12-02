@@ -156,6 +156,7 @@ class LifecycleTests(unittest.TestCase):
         sets: list[tuple[str, object]] = []
         with (
             patch.object(sw, "available", return_value=True),
+            patch.object(sw, "remove_routing"),
             patch.object(sw, "_ap_has_ip", return_value=True),
             patch.object(sw, "_set", side_effect=lambda k, v: sets.append((k, v)) or True),
             patch.object(sw, "_json_call", return_value={"_rc": 0}),
