@@ -207,6 +207,62 @@ Hotspot Hub includes a local DNS sinkhole engine protecting all connected hotspo
 
 ---
 
+## 🚀 Splitwire Unblocker (WARP & SNI Bypass)
+
+The Connectivity Shield card on the Overview tab drives
+[Splitwire](https://github.com/Ekonop/Splitwire) (`feat/linux-support`), which
+runs as a per-user daemon (`splitwire-cli`). Two modes are available:
+
+| Mode | What clients get | How |
+|------|------------------|-----|
+| **WARP** | Entire hotspot routed through Cloudflare's WireGuard tunnel | Policy rule `from 10.42.0.0/24 lookup <warp-table>` at preference 25, MSS clamped to the tunnel MTU (1280), WARP interface masqueraded |
+| **SNI Bypass** | Opt-in PAC/SOCKS proxy served from the gateway | `ciadpi` + PAC bound to `10.42.0.1` only; the dashboard shows the PAC URL |
+
+Install Splitwire first (it is *not* bundled):
+
+```bash
+git clone -b feat/linux-support https://github.com/Ekonop/Splitwire
+cd Splitwire && ./linux/install.sh          # add --tray for the desktop app
+# WARP backend (Arch):  sudo pacman -S cloudflare-warp-bin
+#                       sudo systemctl enable --now warp-svc
+#                       warp-cli --accept-tos registration new   # once, on an unfiltered network
+```
+
+Then pick a mode in the UI. `splitwire-cli` can also be pointed at with
+`SPLITWIRE_CLI=/path/to/splitwire-cli` (or `splitwire_cli` in
+`~/.config/hotspot-hub/config.json`).
+
+**Routing and safety**
+
+* WARP client routing lives in `core/splitwire.py`, not in Splitwire: the
+  hotspot topology belongs to this project. Every rule, route and the
+  `inet hotspot_splitwire` nftables table is recorded in
+  `~/.config/hotspot-hub/splitwire-routing.json` and removed on stop,
+  hotspot shutdown, app exit, `SIGTERM`/`SIGINT`, and on next launch after a
+  crash.
+* `10.42.0.0/24` is excluded from the WARP tunnel
+  (`warp-cli tunnel ip add-range`) so clients and the admin keep reaching the
+  dashboard, SSH, DHCP and DNS.
+* The SNI-bypass listener and PAC server **never** bind `0.0.0.0`. Splitwire
+  refuses wildcard/public addresses; this repo pins them to the hotspot
+  gateway.
+* Health checks run inside the tunnel (`curl --interface CloudflareWARP`) or
+  through the local SOCKS proxy (`curl --socks5-hostname 10.42.0.1:1080`),
+  never directly over the uplink.
+
+**Verification**
+
+```bash
+curl -s https://www.cloudflare.com/cdn-cgi/trace | grep warp=on          # WARP host
+curl -v --proxy socks5h://10.42.0.1:1080 https://store.steampowered.com   # bypass client
+ip rule show | grep 10.42.0.0/24                                         # policy rule present
+sudo nft list table inet hotspot_splitwire                               # clamp + masquerade
+```
+
+A phone connected to the hotspot must reach blocked sites, keep the dashboard
+reachable at `http://10.42.0.1`, and show no TLS stalls (MSS clamp). Use the
+document icon on the Connectivity Shield card for a plain-text diagnostic log.
+
 ## ⌨️ CLI Command Reference
 
 The scriptable command-line interface (`hotspot-hub-cli`) gives you complete terminal control:

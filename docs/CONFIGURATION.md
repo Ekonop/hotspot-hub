@@ -102,3 +102,28 @@ and a resize grip is provided at the bottom-right corner.
   internet. The script deletes stale duplicates and re-adds every run
   (10 s poll + NM events), so it is self-repairing. Verify with:
   `ip route get 8.8.8.8 from <client-ip> iif ap0` (expect `dev <uplink>`).
+
+## Splitwire (WARP / SNI bypass)
+
+Splitwire settings live in `~/.config/hotspot-hub/config.json`:
+
+| Key | Default | Purpose |
+|-----|---------|---------|
+| `splitwire_mode` | `"off"` | Last selected mode (`off`, `warp`, `bypass`); also gates shutdown cleanup |
+| `splitwire_cli` | `""` | Explicit `splitwire-cli` path (auto-detected on `PATH` and `~/.local/bin`) |
+| `splitwire_lan_bind` | `"10.42.0.1"` | Gateway address clients reach the bypass PAC/SOCKS listener on |
+
+Environment overrides: `SPLITWIRE_CLI`, `SPLITWIRE_LAN_BIND`,
+`HOTSPOT_HUB_WARP_IFACE` (default `CloudflareWARP`).
+
+Operational state (not user config) is written to
+`~/.config/hotspot-hub/splitwire-routing.json` only while WARP client routing is
+active. It records the policy rule preference (25), table, LAN CIDR and nftables
+table so teardown is exact.
+
+**Interaction with the VPN bypass:** `hotspot-channelsync.sh` keeps clients on
+the main table at preference 50. Splitwire installs its rule at preference 25,
+so WARP wins *only while Splitwire is on*. On stop the rule is deleted and the
+channelsync bypass takes over again. The dedicated `inet hotspot_splitwire`
+table clamps TCP MSS to the tunnel MTU and masquerades client traffic; it never
+modifies NetworkManager's `nm-shared-ap0` table.

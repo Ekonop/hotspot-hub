@@ -17,6 +17,7 @@ import base64
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -30,6 +31,7 @@ sys.path.insert(0, REPO)
 
 from core import config as _cfg
 from core import services as hub
+from core import splitwire as sw
 
 # Merge config exports into hub for backwards compatibility with hub.* calls
 for _name in (
@@ -98,6 +100,15 @@ _show_qr = threading.Event()
 _show_configure = threading.Event()
 _show_mac_filter = threading.Event()
 _quit_app = threading.Event()
+
+
+def stop_splitwire_if_managed() -> None:
+    """Stop Splitwire only when hotspot-hub owns its mode (never on plain exit)."""
+    try:
+        if _cfg.load_app_config().get("splitwire_mode") in ("warp", "bypass"):
+            sw.stop()
+    except Exception:
+        pass
 
 # ── Design tokens ────────────────────────────────────────────────────
 PRIMARY = "#3B82F6"
@@ -251,6 +262,7 @@ def tray_thread() -> None:
 
     def on_quit(icon: Any, item: Any) -> None:
         _quit_app.set()
+        stop_splitwire_if_managed()
         icon.stop()
         os._exit(0)
 
@@ -950,39 +962,143 @@ def main(page: ft.Page) -> None:
         spacing=4,
     )
 
-    # Single Switch Cloudflare WARP Control
-    warp_status_text = ft.Text("Disconnected", size=11, font_family="monospace", color=MUTED_GRAY)
+    # Connectivity Shield — Splitwire (WARP unblocker / SNI bypass)
+    sw_status_text = ft.Text("Off", size=11, font_family="monospace", color=MUTED_GRAY)
+    sw_detail_text = ft.Text("", size=10, font_family="monospace", color=muted_color(page), visible=False)
+    sw_health_text = ft.Text("", size=10, font_family="monospace", color=muted_color(page), visible=False)
+    sw_mode = {"value": "off"}
+    sw_buttons: dict[str, ft.Container] = {}
 
-    def on_warp_toggle(checked: bool) -> None:
-        if checked:
-            run_async_action(lambda: hub.warp("connect"), feedback="WARP connected")
-        else:
-            run_async_action(lambda: hub.warp("disconnect"), feedback="WARP disconnected")
-
-    warp_switch = unified_switch(
-        value=False,
-        on_change=lambda e: on_warp_toggle(e.control.value),
+    sw_banner_text = ft.Text("", size=10, color=WARNING)
+    sw_banner = ft.Container(
+        content=ft.Row(
+            [
+                ft.Icon(ft.Icons.INFO_OUTLINE_ROUNDED, size=14, color=WARNING),
+                ft.Container(content=sw_banner_text, expand=True),
+            ],
+            spacing=6,
+            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+        ),
+        bgcolor=ft.Colors.with_opacity(0.08, WARNING),
+        border_radius=RADIUS_BTN,
+        padding=8,
+        visible=False,
     )
 
-    warp_block = ft.Row(
+    def sw_paint() -> None:
+        for key, box in sw_buttons.items():
+            active = key == sw_mode["value"]
+            box.bgcolor = ft.Colors.with_opacity(0.14, PRIMARY) if active else ft.Colors.TRANSPARENT
+            box.border = ft.Border.all(
+                1, PRIMARY if active else (BORDER_DARK if is_dark(page) else BORDER_LIGHT)
+            )
+            for control in box.content.controls:
+                control.color = PRIMARY if active else muted_color(page)
+
+    def sw_button(key: str, label: str, icon: Any) -> ft.Container:
+        box = ft.Container(
+            content=ft.Row(
+                [
+                    ft.Icon(icon, size=13, color=muted_color(page)),
+                    ft.Text(label, size=11, weight=ft.FontWeight.W_600, color=muted_color(page)),
+                ],
+                spacing=4,
+                alignment=ft.MainAxisAlignment.CENTER,
+            ),
+            padding=ft.Padding(left=8, top=6, right=8, bottom=6),
+            border_radius=RADIUS_BTN,
+            border=ft.Border.all(1, BORDER_DARK if is_dark(page) else BORDER_LIGHT),
+            on_click=lambda e, k=key: sw_choose(k),
+            expand=1,
+        )
+        sw_buttons[key] = box
+        return box
+
+    def sw_choose(mode: str) -> None:
+        if action_busy or (mode == sw_mode["value"] and mode != "off"):
+            return
+
+        def work() -> str:
+            if mode == "off":
+                ok, msg = sw.stop()
+            else:
+                ok, msg = sw.start(mode)
+            if not ok:
+                raise RuntimeError(msg)
+            cfg = hub.load_app_config()
+            cfg["splitwire_mode"] = mode
+            hub.save_app_config(cfg)
+            return msg
+
+        sw_mode["value"] = mode
+        sw_paint()
+        page.update()
+        run_async_action(work, on_done=lambda msg: show_snack(msg, SUCCESS))
+
+    def sw_show_diagnostics(e: Any = None) -> None:
+        text = sw.diagnostics()
+
+        def do_copy(ev: Any) -> None:
+            copy_to_clipboard(text)
+            show_snack("Diagnostics copied", SUCCESS)
+
+        dlg = ft.AlertDialog(
+            modal=True,
+            title=ft.Text("Splitwire diagnostics", size=15, weight=ft.FontWeight.W_600),
+            content=ft.Container(
+                width=560,
+                height=380,
+                content=ft.Column(
+                    [ft.Text(text, size=9, font_family="monospace", selectable=True)],
+                    scroll=ft.ScrollMode.AUTO,
+                ),
+            ),
+            actions=[
+                ft.TextButton("Copy", on_click=do_copy),
+                ft.TextButton("Close", on_click=lambda e: page.pop_dialog()),
+            ],
+        )
+        page.show_dialog(dlg)
+
+    sw_block = ft.Column(
         [
             ft.Row(
                 [
-                    ft.Icon(ft.Icons.SHIELD_ROUNDED, size=16, color=PRIMARY),
+                    ft.Icon(ft.Icons.SECURITY_ROUNDED, size=16, color=PRIMARY),
                     ft.Column(
                         [
-                            register_text(ft.Text("Cloudflare WARP", size=13, weight=ft.FontWeight.W_600)),
-                            warp_status_text,
+                            register_text(
+                                ft.Text("Connectivity Shield", size=13, weight=ft.FontWeight.W_600)
+                            ),
+                            sw_status_text,
                         ],
                         spacing=1,
+                    ),
+                    ft.Container(expand=True),
+                    ft.IconButton(
+                        ft.Icons.DESCRIPTION_OUTLINED,
+                        icon_size=16,
+                        icon_color=muted_color(page),
+                        tooltip="Diagnostics",
+                        on_click=sw_show_diagnostics,
                     ),
                 ],
                 spacing=8,
                 vertical_alignment=ft.CrossAxisAlignment.CENTER,
             ),
-            warp_switch,
+            ft.Row(
+                [
+                    sw_button("off", "Off", ft.Icons.POWER_SETTINGS_NEW_ROUNDED),
+                    sw_button("warp", "WARP", ft.Icons.SHIELD_ROUNDED),
+                    sw_button("bypass", "SNI Bypass", ft.Icons.BOLT_ROUNDED),
+                ],
+                spacing=6,
+            ),
+            sw_detail_text,
+            sw_health_text,
+            sw_banner,
         ],
-        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+        spacing=6,
     )
 
     traffic_warp_card = app_card(
@@ -990,7 +1106,7 @@ def main(page: ft.Page) -> None:
             [
                 bw_block,
                 ft.Divider(height=1, color=ft.Colors.with_opacity(0.08, ft.Colors.WHITE) if is_dark(page) else BORDER_LIGHT),
-                warp_block,
+                sw_block,
             ],
             spacing=8,
         )
@@ -1778,35 +1894,82 @@ def main(page: ft.Page) -> None:
         except Exception:
             pass
 
-    def refresh_warp() -> None:
+    def refresh_splitwire() -> None:
         try:
-            st = hub.warp_status()
-            low = st.strip().lower()
-            if "disconnected" in low:
-                warp_status_text.value = "Disconnected"
-                warp_status_text.color = MUTED_GRAY
-                warp_switch.value = False
-            elif "connecting" in low:
-                warp_status_text.value = "● Connecting…"
-                warp_status_text.color = WARNING
-                warp_switch.value = True
-            elif "connected" in low:
-                warp_status_text.value = "● Connected (Protected)"
-                warp_status_text.color = SUCCESS
-                warp_switch.value = True
-            elif "not installed" in low:
-                warp_status_text.value = "WARP not installed"
-                warp_status_text.color = MUTED_GRAY
-                warp_switch.value = False
-                warp_switch.disabled = True
+            st = sw.status()
+            phase = str(st.get("phase") or "off")
+            mode = str(st.get("mode") or "off")
+            err = st.get("error") or {}
+            code = err.get("code") if isinstance(err, dict) else None
+
+            if not st.get("available"):
+                sw_status_text.value = "Off — splitwire-cli not installed"
+                sw_status_text.color = MUTED_GRAY
+                sw_detail_text.visible = False
+                sw_health_text.visible = False
+                sw_banner.visible = False
+            elif phase == "on":
+                sw_mode["value"] = mode
+                sw_paint()
+                if mode == "warp":
+                    ep = st.get("endpoint") or "WARP"
+                    sw_status_text.value = f"● WARP connected · {ep}"
+                    sw_status_text.color = SUCCESS
+                    sw_detail_text.value = "Hotspot clients are routed through the WARP tunnel."
+                else:
+                    pac = st.get("pac_url") or ""
+                    sw_status_text.value = "● SNI bypass active"
+                    sw_status_text.color = SUCCESS
+                    sw_detail_text.value = f"PAC {pac}" if pac else "SNI bypass listener is up."
+                sw_detail_text.visible = bool(sw_detail_text.value)
+                health = st.get("health") or {}
+                sites = health.get("sites") or []
+                if sites:
+                    sw_health_text.value = (
+                        f"Health: {health.get('open', 0)}/{len(sites)} open · "
+                        f"{health.get('blocked', 0)} SNI-blocked · {health.get('unreachable', 0)} unreachable"
+                    )
+                    sw_health_text.color = SUCCESS if health.get("open") else WARNING
+                    sw_health_text.visible = True
+                else:
+                    sw_health_text.visible = False
+                sw_banner_text.value = "Tap the document icon for a plain-text diagnostic log."
+                sw_banner.visible = False
+            elif phase == "starting":
+                sw_status_text.value = f"● Starting {mode}…"
+                sw_status_text.color = WARNING
+                prog = sw.progress() if mode == "warp" else None
+                sw_detail_text.value = prog or "Preparing the tunnel and local proxy…"
+                sw_detail_text.visible = True
+                sw_health_text.visible = False
+                sw_banner.visible = False
+            elif phase == "failed":
+                sw_status_text.value = "Failed"
+                sw_status_text.color = DANGER
+                sw_detail_text.value = (err.get("message") if isinstance(err, dict) else None) or "Splitwire failed"
+                sw_detail_text.visible = True
+                sw_health_text.visible = False
+                hint = (err.get("hint") if isinstance(err, dict) else None) or st.get("install_hint") or ""
+                sw_banner_text.value = hint
+                sw_banner.visible = bool(hint)
             else:
-                warp_status_text.value = st if st else "Disconnected"
-                warp_status_text.color = MUTED_GRAY
-                warp_switch.value = False
+                sw_status_text.value = "Off — clients use the normal uplink"
+                sw_status_text.color = MUTED_GRAY
+                sw_detail_text.visible = False
+                sw_health_text.visible = False
+                sw_banner.visible = False
+                if phase == "off" and sw_mode["value"] != "off":
+                    sw_mode["value"] = "off"
+                    sw_paint()
+            if code == "needs_registration" and isinstance(err, dict):
+                sw_banner_text.value = (
+                    "Cloudflare registration is blocked on this network. "
+                    "Switch to an unfiltered network once, then run: splitwire-cli register"
+                )
+                sw_banner.visible = True
         except Exception as e:
-            warp_status_text.value = f"WARP error: {e}"
-            warp_status_text.color = DANGER
-            warp_switch.value = False
+            sw_status_text.value = f"Splitwire error: {e}"
+            sw_status_text.color = DANGER
 
     def refresh_sys() -> None:
         try:
@@ -1900,7 +2063,7 @@ def main(page: ft.Page) -> None:
     def refresh_all() -> None:
         refresh_hotspot()
         refresh_bw()
-        refresh_warp()
+        refresh_splitwire()
         refresh_sys()
         refresh_health()
         if current_tab == "clients":
@@ -2488,10 +2651,27 @@ def run_app() -> None:
         os.environ["FLET_HIDE_WINDOW_ON_START"] = "false"
         app_view = ft.AppView.FLET_APP
 
+    def _on_signal(signum: int, frame: Any) -> None:
+        _quit_app.set()
+        stop_splitwire_if_managed()
+        os._exit(0)
+
+    for _sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        try:
+            signal.signal(_sig, _on_signal)
+        except (OSError, ValueError):
+            pass
+
+    try:
+        sw.reconcile_startup()
+    except Exception:
+        pass
+
     tray_t = threading.Thread(target=tray_thread, daemon=True)
     tray_t.start()
     ft.run(main, view=app_view)
     _quit_app.set()
+    stop_splitwire_if_managed()
     os._exit(0)
 
 

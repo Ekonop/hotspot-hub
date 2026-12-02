@@ -1177,6 +1177,15 @@ def hotspot_stop() -> tuple[bool, str]:
     invalidate_cache()
     logger.info("hotspot_stop requested: deactivating %s", HOTSPOT_CON)
     set_disabled_flag(True)
+    # Tear down Splitwire routing before the AP disappears so client rules and
+    # the WARP tunnel never outlive the hotspot that needed them.
+    try:
+        from . import splitwire
+
+        if splitwire.available():
+            splitwire.stop()
+    except Exception as e:
+        logger.warning("hotspot_stop: Splitwire teardown failed: %s", e)
     rc, out = run_rc(["nmcli", "con", "down", HOTSPOT_CON], timeout=30)
     invalidate_cache()
     if rc == 0:

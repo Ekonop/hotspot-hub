@@ -28,3 +28,35 @@ campus/router ──(STA wlan0, DHCP client)── host ──NAT/masquerade─�
 - Host VPNs (e.g. WARP via fwmark+policy table) typically cover local sockets
   only; NATed hotspot clients follow the main table directly. Both can stay on.
 - `nm-shared-ap0` nftables chain masquerades `10.42.0.0/24` to the uplink.
+
+## Splitwire data path
+
+Splitwire is an optional provider, not part of the base hotspot stack.
+
+**WARP mode (full tunnel).** `core/splitwire.py` starts the Splitwire daemon in
+WARP mode, then discovers the policy table that carries the default route via
+`CloudflareWARP` (`ip -4 route show table all`). It installs:
+
+1. `ip rule add pref 25 from 10.42.0.0/24 lookup <warp-table>` — client flows
+   leave through WARP; host-originated traffic keeps its normal policy.
+2. `10.42.0.0/24 dev ap0 scope link` inside that table so client→client and
+   client→gateway traffic stays on the LAN.
+3. `table inet hotspot_splitwire` with a forward chain clamping TCP MSS
+   (`tcp option maxseg size set rt mtu`, WireGuard MTU 1280) and a postrouting
+   chain masquerading `10.42.0.0/24` to the WARP interface.
+
+`warp-cli tunnel ip add-range 10.42.0.0/24` excludes the LAN from Splitwire's
+own capture rules. DNS is resolved by the host's dnsmasq on `10.42.0.1`; its
+upstream queries follow the host's WARP route, so client DNS never leaks to the
+filtered uplink.
+
+**SNI bypass mode.** `ciadpi` and the PAC server bind to `10.42.0.1` (never
+`0.0.0.0`); clients opt in with the PAC URL shown in the dashboard. No
+transparent redirection is installed, so there is no firewall residue in this
+mode and no way for the proxy to be reached from the WAN.
+
+Teardown is exact and idempotent: the state file drives deletion of the rule,
+the LAN route and the nftables table, and the same cleanup runs from
+`hotspot_stop()`, app exit, `SIGTERM`/`SIGINT`, and `Engine::new()`'s crash
+recovery path. Splitwire's daemon independently restores desktop proxy keys and
+kills `ciadpi` on `SIGTERM`/`SIGKILL` recovery.

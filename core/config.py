@@ -37,6 +37,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "reconnect_enabled": True,
     "reconnect_cooldown_sec": 300,
     "reconnect_backoff_sec": 30,
+    "splitwire_mode": "off",         # "off", "warp", or "bypass"
+    "splitwire_cli": "",             # optional explicit path to splitwire-cli
+    "splitwire_lan_bind": "10.42.0.1",  # hotspot gateway clients reach ciadpi/PAC on
 }
 
 
