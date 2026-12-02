@@ -228,6 +228,11 @@ cd Splitwire && ./linux/install.sh          # add --tray for the desktop app
 #                       warp-cli --accept-tos registration new   # once, on an unfiltered network
 ```
 
+WARP's Linux client needs a **WireGuard** registration. If the account was
+registered with a MASQUE key (current default), Splitwire asks Cloudflare for a
+WireGuard key on first start; when Cloudflare's API is blocked it shows a
+"connect once on an unfiltered network" banner instead of silently failing.
+
 Then pick a mode in the UI. `splitwire-cli` can also be pointed at with
 `SPLITWIRE_CLI=/path/to/splitwire-cli` (or `splitwire_cli` in
 `~/.config/hotspot-hub/config.json`).
@@ -243,6 +248,9 @@ Then pick a mode in the UI. `splitwire-cli` can also be pointed at with
 * `10.42.0.0/24` is excluded from the WARP tunnel
   (`warp-cli tunnel ip add-range`) so clients and the admin keep reaching the
   dashboard, SSH, DHCP and DNS.
+* Client IPv6 is dropped inside the WARP forwarding chain: Cloudflare's Linux
+  client only installs IPv4 policy routes, so dropping IPv6 prevents a silent
+  leak around the tunnel while local management stays IPv4.
 * The SNI-bypass listener and PAC server **never** bind `0.0.0.0`. Splitwire
   refuses wildcard/public addresses; this repo pins them to the hotspot
   gateway.

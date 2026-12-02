@@ -965,6 +965,18 @@ def main(page: ft.Page) -> None:
     # Connectivity Shield — Splitwire (WARP unblocker / SNI bypass)
     sw_status_text = ft.Text("Off", size=11, font_family="monospace", color=MUTED_GRAY)
     sw_detail_text = ft.Text("", size=10, font_family="monospace", color=muted_color(page), visible=False)
+    sw_pac = {"url": ""}
+    sw_copy_pac = ft.IconButton(
+        icon=ft.Icons.COPY_ROUNDED,
+        icon_size=13,
+        icon_color=muted_color(page),
+        tooltip="Copy PAC URL",
+        visible=False,
+        on_click=lambda e: (
+            copy_to_clipboard(sw_pac["url"]),
+            show_snack("PAC URL copied", SUCCESS),
+        ),
+    )
     sw_health_text = ft.Text("", size=10, font_family="monospace", color=muted_color(page), visible=False)
     sw_mode = {"value": "off"}
     sw_buttons: dict[str, ft.Container] = {}
@@ -1015,19 +1027,34 @@ def main(page: ft.Page) -> None:
         return box
 
     def sw_choose(mode: str) -> None:
-        if action_busy or (mode == sw_mode["value"] and mode != "off"):
+        if action_busy:
+            show_snack("Another action is in progress…", WARNING)
+            return
+        if mode == sw_mode["value"] and mode != "off":
             return
 
         def work() -> str:
             if mode == "off":
                 ok, msg = sw.stop()
-            else:
-                ok, msg = sw.start(mode)
-            if not ok:
-                raise RuntimeError(msg)
+                if not ok:
+                    raise RuntimeError(msg)
+                cfg = hub.load_app_config()
+                cfg["splitwire_mode"] = "off"
+                hub.save_app_config(cfg)
+                return msg
+            # Record the requested mode before starting so a crash mid-start is
+            # still reconciled (and torn down) on the next launch.
             cfg = hub.load_app_config()
             cfg["splitwire_mode"] = mode
             hub.save_app_config(cfg)
+            ok, msg = sw.start(mode)
+            if not ok:
+                cfg = hub.load_app_config()
+                cfg["splitwire_mode"] = "off"
+                hub.save_app_config(cfg)
+                sw_mode["value"] = "off"
+                sw_paint()
+                raise RuntimeError(msg)
             return msg
 
         sw_mode["value"] = mode
@@ -1094,7 +1121,7 @@ def main(page: ft.Page) -> None:
                 ],
                 spacing=6,
             ),
-            sw_detail_text,
+            ft.Row([sw_detail_text, sw_copy_pac], spacing=4, vertical_alignment=ft.CrossAxisAlignment.CENTER),
             sw_health_text,
             sw_banner,
         ],
@@ -1906,6 +1933,7 @@ def main(page: ft.Page) -> None:
                 sw_status_text.value = "Off — splitwire-cli not installed"
                 sw_status_text.color = MUTED_GRAY
                 sw_detail_text.visible = False
+                sw_copy_pac.visible = False
                 sw_health_text.visible = False
                 sw_banner.visible = False
             elif phase == "on":
@@ -1921,7 +1949,9 @@ def main(page: ft.Page) -> None:
                     sw_status_text.value = "● SNI bypass active"
                     sw_status_text.color = SUCCESS
                     sw_detail_text.value = f"PAC {pac}" if pac else "SNI bypass listener is up."
+                    sw_pac["url"] = pac
                 sw_detail_text.visible = bool(sw_detail_text.value)
+                sw_copy_pac.visible = bool(mode == "bypass" and sw_pac["url"])
                 health = st.get("health") or {}
                 sites = health.get("sites") or []
                 if sites:
@@ -1941,13 +1971,17 @@ def main(page: ft.Page) -> None:
                 prog = sw.progress() if mode == "warp" else None
                 sw_detail_text.value = prog or "Preparing the tunnel and local proxy…"
                 sw_detail_text.visible = True
+                sw_copy_pac.visible = False
                 sw_health_text.visible = False
                 sw_banner.visible = False
             elif phase == "failed":
+                sw_mode["value"] = "off"
+                sw_paint()
                 sw_status_text.value = "Failed"
                 sw_status_text.color = DANGER
                 sw_detail_text.value = (err.get("message") if isinstance(err, dict) else None) or "Splitwire failed"
                 sw_detail_text.visible = True
+                sw_copy_pac.visible = False
                 sw_health_text.visible = False
                 hint = (err.get("hint") if isinstance(err, dict) else None) or st.get("install_hint") or ""
                 sw_banner_text.value = hint
@@ -1956,6 +1990,7 @@ def main(page: ft.Page) -> None:
                 sw_status_text.value = "Off — clients use the normal uplink"
                 sw_status_text.color = MUTED_GRAY
                 sw_detail_text.visible = False
+                sw_copy_pac.visible = False
                 sw_health_text.visible = False
                 sw_banner.visible = False
                 if phase == "off" and sw_mode["value"] != "off":

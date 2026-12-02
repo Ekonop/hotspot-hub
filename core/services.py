@@ -21,6 +21,8 @@ from typing import Any
 from .config import (
     CONFIG_DIR,
     DISABLED_FLAG,
+    load_app_config,
+    save_app_config,
 )
 
 logger = logging.getLogger("hotspot-hub")
@@ -1182,7 +1184,8 @@ def hotspot_stop() -> tuple[bool, str]:
     try:
         from . import splitwire
 
-        if splitwire.available():
+        mode = load_app_config().get("splitwire_mode")
+        if mode in ("warp", "bypass"):
             splitwire.stop()
     except Exception as e:
         logger.warning("hotspot_stop: Splitwire teardown failed: %s", e)

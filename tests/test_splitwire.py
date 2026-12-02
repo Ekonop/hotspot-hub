@@ -35,6 +35,29 @@ class WarpRouteTableTests(unittest.TestCase):
         with patch.object(sw, "_run", return_value=(0, out)):
             self.assertEqual(sw._warp_table("CloudflareWARP"), "main")
 
+    def test_warp_table_finds_split_prefix_routes(self):
+        out = "\n".join(
+            [
+                "default via 172.20.10.1 dev wlan0 proto dhcp metric 602",
+                "0.0.0.0/5 dev CloudflareWARP table 65743 proto static scope link",
+                "8.0.0.0/7 dev CloudflareWARP table 65743 proto static scope link",
+                "11.0.0.0/8 dev CloudflareWARP table 65743 proto static scope link",
+            ]
+        )
+        with patch.object(sw, "_run", return_value=(0, out)):
+            self.assertEqual(sw._warp_table("CloudflareWARP"), "65743")
+
+    def test_skips_local_table_routes(self) -> None:
+        out = "\n".join(
+            [
+                "local 10.42.0.1 dev ap0 table local scope host src 10.42.0.1",
+                "broadcast 10.42.0.255 dev CloudflareWARP table local scope link",
+                "0.0.0.0/5 dev CloudflareWARP table 65743 scope link",
+            ]
+        )
+        with patch.object(sw, "_run", return_value=(0, out)):
+            self.assertEqual(sw._warp_table("CloudflareWARP"), "65743")
+
     def test_missing_interface(self) -> None:
         with patch.object(sw, "_run", return_value=(0, "default via 1.1.1.1 dev wlan0")):
             self.assertIsNone(sw._warp_table("CloudflareWARP"))
@@ -96,6 +119,23 @@ class RoutingTests(unittest.TestCase):
         self.assertTrue(any("ip route del 10.42.0.0/24 dev ap0" in c for c in flat))
         self.assertFalse(self.state.exists())
 
+    def test_failed_nft_apply_removes_rule_and_state(self) -> None:
+        def fail_nft(argv: list[str], timeout: float = 20) -> tuple[int, str]:
+            self.calls.append(list(argv))
+            if argv[:3] == ["nft", "list", "table"]:
+                return 1, "No such file"
+            if argv[:2] == ["nft", "-f"]:
+                return 1, "syntax error"
+            return 0, ""
+
+        with patch.object(sw, "_priv", side_effect=fail_nft):
+            ok, msg = sw.apply_routing()
+        self.assertFalse(ok)
+        self.assertIn("syntax error", msg)
+        self.assertFalse(self.state.exists())
+        flat = [" ".join(c) for c in self.calls]
+        self.assertTrue(any("ip rule del pref 25" in c for c in flat))
+
     def test_main_table_skips_policy_rule(self) -> None:
         with patch.object(sw, "_warp_table", return_value="main"):
             ok, msg = sw.apply_routing()
@@ -116,6 +156,7 @@ class LifecycleTests(unittest.TestCase):
         sets: list[tuple[str, object]] = []
         with (
             patch.object(sw, "available", return_value=True),
+            patch.object(sw, "_ap_has_ip", return_value=True),
             patch.object(sw, "_set", side_effect=lambda k, v: sets.append((k, v)) or True),
             patch.object(sw, "_json_call", return_value={"_rc": 0}),
             patch.object(sw, "apply_routing") as route,

@@ -230,6 +230,11 @@ def log_tail(lines: int = 80) -> str:
 # ----------------------------------------------------------------- lifecycle
 
 
+def _ap_has_ip(gateway: str) -> bool:
+    rc, out = _run(["ip", "-4", "-o", "addr", "show", "dev", _ap_iface()], timeout=10)
+    return rc == 0 and f"inet {gateway}/" in out
+
+
 def start(mode: str) -> tuple[bool, str]:
     """Start WARP or the SNI bypass.  Returns (ok, message)."""
     mode = mode if mode in ("warp", "bypass") else "warp"
@@ -241,6 +246,8 @@ def start(mode: str) -> tuple[bool, str]:
     if mode == "bypass":
         # Clients reach ciadpi/PAC through the hotspot gateway only.  Splitwire
         # rejects wildcard or public bind addresses.
+        if not _ap_has_ip(gateway()):
+            return False, f"hotspot gateway {gateway()} is not up; start the hotspot first"
         if not _set("lan_bind", gateway()):
             return False, f"could not bind Splitwire to {gateway()}"
         if not _set("desktop_proxy", False):
@@ -264,6 +271,7 @@ def start(mode: str) -> tuple[bool, str]:
             _json_call(["stop"], timeout=60)
             remove_routing()
             return False, msg
+    _invalidate()
     return True, f"Splitwire {mode} active"
 
 
@@ -304,19 +312,21 @@ def apply_routing() -> tuple[bool, str]:
     state: dict[str, Any] = {"iface": iface, "table": table, "lan": lan, "rule": False, "route": False, "nft": False}
 
     if table != "main":
+        # Persist intent first: a crash between the rule and the state write
+        # would otherwise leave an unowned policy rule behind.
+        state["rule"] = True
+        state["route"] = True
+        _write_state(state)
         rc, out = _priv(["ip", "rule", "add", "pref", str(RULE_PREF), "from", lan, "lookup", table])
         if rc != 0 and "File exists" not in out:
             remove_routing()
             return False, f"could not add WARP policy rule: {out}"
-        state["rule"] = True
 
         # Keep the LAN directly reachable inside the WARP table so clients can
         # still talk to the gateway and to each other.
         rc, out = _priv(["ip", "route", "add", lan, "dev", _ap_iface(), "scope", "link", "table", table])
         if rc != 0 and "File exists" not in out:
             logger.warning("splitwire: LAN route in table %s: %s", table, out)
-        else:
-            state["route"] = True
 
     # Record intent before creating the table: a crash mid-apply must still be
     # recoverable by the next cleanup.
@@ -327,6 +337,8 @@ def apply_routing() -> tuple[bool, str]:
   chain forward {{
     type filter hook forward priority filter; policy accept;
     iifname "{_ap_iface()}" oifname "{iface}" tcp flags syn tcp option maxseg size set rt mtu
+    iifname "{iface}" oifname "{_ap_iface()}" tcp flags syn tcp option maxseg size set rt mtu
+    iifname "{_ap_iface()}" meta nfproto ipv6 drop
   }}
   chain postrouting {{
     type nat hook postrouting priority srcnat; policy accept;
@@ -448,26 +460,34 @@ def _lan_cidr(address: str) -> str:
 
 
 def _warp_table(iface: str) -> str | None:
-    """Find the policy table holding WARP's default route."""
+    """Find the policy table holding WARP's routes.
+
+    Current WARP splits the internet into a long list of prefixes instead of installing a
+    ``default`` route, so any route through the interface identifies the table. A default
+    route is preferred when an older client still installs one.
+    """
     rc, out = _run(["ip", "-4", "route", "show", "table", "all"], timeout=10)
     if rc != 0:
         return None
-    found: list[str] = []
+    defaults: list[str] = []
+    others: list[str] = []
     for line in out.splitlines():
         fields = line.split()
-        if not fields or fields[0] != "default" or "dev" not in fields:
-            continue
-        if fields[fields.index("dev") + 1] != iface:
+        if "dev" not in fields or fields[fields.index("dev") + 1] != iface:
             continue
         m = re.search(r"\btable\s+(\S+)", line)
-        found.append(m.group(1) if m else "main")
-    if not found:
-        return None
+        table = m.group(1) if m else "main"
+        if table in ("local", "default", "unspec"):
+            continue
+        (defaults if fields[0] == "default" else others).append(table)
     # Prefer a dedicated table; WARP normally uses one even if it also touches main.
-    for t in found:
-        if t != "main":
-            return t
-    return found[0]
+    for group in (defaults, others):
+        for t in group:
+            if t != "main":
+                return t
+        if group:
+            return group[0]
+    return None
 
 
 def _read_state() -> dict[str, Any] | None:
