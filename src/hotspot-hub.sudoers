@@ -11,6 +11,12 @@
 %wheel ALL=(root) NOPASSWD: /usr/bin/systemctl is-active hotspot-channelsync.service
 %wheel ALL=(root) NOPASSWD: /usr/bin/cat /var/lib/NetworkManager/dnsmasq-ap0.leases
 %wheel ALL=(root) NOPASSWD: /usr/bin/nft list *
+%wheel ALL=(root) NOPASSWD: /usr/bin/nft -f /tmp/*.nft
+%wheel ALL=(root) NOPASSWD: /usr/bin/nft delete table inet hotspot_splitwire
+%wheel ALL=(root) NOPASSWD: /usr/bin/ip rule add pref 25 *
+%wheel ALL=(root) NOPASSWD: /usr/bin/ip rule del pref 25 *
+%wheel ALL=(root) NOPASSWD: /usr/bin/ip route add * dev ap0 *
+%wheel ALL=(root) NOPASSWD: /usr/bin/ip route del * dev ap0 *
 %wheel ALL=(root) NOPASSWD: /usr/local/bin/hotspot-channelsync.sh
 %wheel ALL=(root) NOPASSWD: /usr/bin/touch /run/hotspot-hub-disabled
 %wheel ALL=(root) NOPASSWD: /usr/bin/rm -f /run/hotspot-hub-disabled
